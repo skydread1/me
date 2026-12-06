@@ -3,42 +3,44 @@
    ============================================================ */
 
 :root {
-  --bg: #ffffff;
-  --bg-secondary: #f8f9fa;
-  --text: #1a1a1a;
-  --text-secondary: #555;
-  --text-muted: #888;
-  --border: #e0e0e0;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --tag-bg: #f0f4ff;
-  --tag-text: #2563eb;
-  --project-tag-bg: #fef3e2;
-  --project-tag-text: #b45309;
-  --project-tag-active: #b45309;
-  --code-bg: #f5f5f5;
-  --code-text: #1a1a1a;
+  --bg: #f5f7fa;
+  --bg-secondary: #eaeff5;
+  --text: #262b33;
+  --text-secondary: #4e5866;
+  --text-muted: #65707e;
+  --border: #d3dae3;
+  --accent: #346a9e;
+  --accent-hover: #28557f;
+  --on-accent: #ffffff;
+  --tag-bg: #e1eaf4;
+  --tag-text: #2d5f8f;
+  --project-tag-bg: #f1eadf;
+  --project-tag-text: #82561f;
+  --project-tag-active: #82561f;
+  --code-bg: #e6ebf1;
+  --code-text: #262b33;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
   --max-width: 960px;
 }
 
 [data-theme="dark"] {
-  --bg: #1a1a1a;
-  --bg-secondary: #242424;
-  --text: #e0e0e0;
-  --text-secondary: #aaa;
-  --text-muted: #777;
-  --border: #333;
-  --accent: #60a5fa;
-  --accent-hover: #93c5fd;
-  --tag-bg: #1e3a5f;
-  --tag-text: #60a5fa;
-  --project-tag-bg: #422006;
-  --project-tag-text: #fbbf24;
-  --project-tag-active: #b45309;
-  --code-bg: #2d2d2d;
-  --code-text: #e0e0e0;
+  --bg: #171b21;
+  --bg-secondary: #1e232b;
+  --text: #dce2e9;
+  --text-secondary: #a7b1bd;
+  --text-muted: #808a97;
+  --border: #2e353f;
+  --accent: #82b1df;
+  --accent-hover: #a9cbec;
+  --on-accent: #14181d;
+  --tag-bg: #22303f;
+  --tag-text: #8fbbe4;
+  --project-tag-bg: #352c1f;
+  --project-tag-text: #dcb57a;
+  --project-tag-active: #dcb57a;
+  --code-bg: #232a33;
+  --code-text: #dce2e9;
 }
 
 /* ---- Reset ---- */
@@ -54,7 +56,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: var(--accent); color: #fff; }
+::selection { background: var(--accent); color: var(--on-accent); }
 
 a { color: var(--accent); text-decoration: none; cursor: pointer; }
 a:hover { color: var(--accent-hover); text-decoration: underline; }
@@ -295,10 +297,10 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 }
 
 .tag-btn:hover { border-color: var(--accent); color: var(--accent); }
-.tag-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.tag-btn.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .tag-btn.project { color: var(--project-tag-text); border-color: var(--project-tag-text); background: var(--project-tag-bg); }
 .tag-btn.project:hover { opacity: 0.85; }
-.tag-btn.project.active { background: var(--project-tag-active); color: #fff; border-color: var(--project-tag-active); }
+.tag-btn.project.active { background: var(--project-tag-active); color: var(--on-accent); border-color: var(--project-tag-active); }
 .tag-btn.tag-more { border-style: dashed; }
 
 /* ---- Post list ---- */
@@ -377,9 +379,9 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 }
 
 .post-tag:hover { opacity: 0.8; }
-.post-tag.active { background: var(--accent); color: #fff; }
+.post-tag.active { background: var(--accent); color: var(--on-accent); }
 .post-tag.project { background: var(--project-tag-bg); color: var(--project-tag-text); }
-.post-tag.project.active { background: var(--project-tag-active); color: #fff; }
+.post-tag.project.active { background: var(--project-tag-active); color: var(--on-accent); }
 
 .post-tldr {
   color: var(--text-secondary);
