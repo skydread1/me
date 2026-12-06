@@ -17,7 +17,7 @@ Effects execute in deterministic order: `:db`, then `:history`, then `:animate`.
 | `:history` | `:push` | `pushState` URL from current state |
 | `:animate` | `(fn [db] db')` | apply `f` every `tick-ms` until it returns its input; with reduced motion, apply it until then at once |
 
-A page with `generated-by` in its frontmatter uses `:animate` with `db/reveal-page`, which shows one more word per tick the first time the page opens. After the last word, the page shows whole until the browser reloads.
+A page with `generated-by` in its frontmatter uses `:animate` with `db/reveal-page`, which shows one more word per tick the first time the page opens. A later open shows the page whole, until the browser reloads.
 
 ## DB layer
 

@@ -45,7 +45,7 @@
           :tag-filters      #{}
           :show-all-topics? false
           :page-shown       0
-          :revealed-pages   #{}}))
+          :opened-pages     #{}}))
 
 (defn project-tag?
   "Check if a tag is a project tag."
@@ -297,19 +297,27 @@
 
 (defn go-page
   "Navigate to the page with this slug, or home when no page has that slug.
-   A page that streams starts again from its first word."
+   The first open of a page sets :page-shown to 0, so a page that streams
+   starts at its first word. A later open sets it to nil: the page shows whole."
   [db slug]
   (if (some #(= slug (:slug %)) (:pages db))
-    (assoc db :view :page :selected-slug slug :tag-filters #{} :page-shown 0)
+    (-> db
+        (assoc :view :page :selected-slug slug :tag-filters #{}
+               :page-shown (when-not (contains? (:opened-pages db) slug) 0))
+        (update :opened-pages conj slug))
     (go-home db)))
 
 ^:rct/test
 (comment
   (def with-tldr {:pages [{:slug "tldr"}] :view :detail :selected-slug "x"
-                  :tag-filters #{"clojure"} :page-shown 9})
+                  :tag-filters #{"clojure"} :page-shown 9 :opened-pages #{}})
 
   (go-page with-tldr "tldr")
   ;=>> {:view :page :selected-slug "tldr" :tag-filters #{} :page-shown 0}
+
+  (:opened-pages (go-page with-tldr "tldr")) ;=> #{"tldr"}
+
+  (:page-shown (go-page (assoc with-tldr :opened-pages #{"tldr"}) "tldr")) ;=> nil
 
   (go-page with-tldr "nope")
   ;=>> {:view :home :selected-slug nil}
@@ -329,13 +337,13 @@
 
 (defn page-revealed
   "The part of the open page shown so far, and whether more words are coming.
-   A page a model wrote, with :generated-by, streams in word by word the first
-   time it opens. Any other page shows whole."
+   A page a model wrote, with :generated-by, streams in word by word while
+   :page-shown counts its words. Any other page shows whole."
   [db]
-  (let [{:keys [slug md-content generated-by]} (selected db :pages)]
-    (if (and generated-by (not (contains? (:revealed-pages db) slug)))
-      (let [tokens (stream-tokens md-content)
-            shown  (:page-shown db)]
+  (let [{:keys [md-content generated-by]} (selected db :pages)
+        shown (:page-shown db)]
+    (if (and generated-by shown)
+      (let [tokens (stream-tokens md-content)]
         {:md-content (apply str (take shown tokens))
          :streaming? (< shown (count tokens))})
       {:md-content md-content
@@ -353,34 +361,26 @@
   (page-revealed (update-in generated-page [:pages 0] dissoc :generated-by))
   ;=> {:md-content "One two three." :streaming? false}
 
-  (page-revealed (assoc generated-page :revealed-pages #{"p"}))
+  (page-revealed (assoc generated-page :page-shown nil))
   ;=> {:md-content "One two three." :streaming? false}
   )
 
 (defn reveal-page
-  "Show one more word of the open page. After the last word, add the page to
-   :revealed-pages. Return db itself once every word shows or another view is
-   open."
+  "Show one more word of the open page. Return db itself once every word
+   shows or another view is open."
   [db]
   (if (and (= :page (:view db)) (:streaming? (page-revealed db)))
-    (let [db (update db :page-shown inc)]
-      (cond-> db
-        (not (:streaming? (page-revealed db)))
-        (update :revealed-pages conj (:selected-slug db))))
+    (update db :page-shown inc)
     db))
 
 ^:rct/test
 (comment
-  (def half-shown {:view           :page
-                   :selected-slug  "p"
-                   :pages          [{:slug "p" :generated-by "M" :md-content "One two."}]
-                   :page-shown     1
-                   :revealed-pages #{}})
+  (def half-shown {:view          :page
+                   :selected-slug "p"
+                   :pages         [{:slug "p" :generated-by "M" :md-content "One two."}]
+                   :page-shown    1})
 
-  (select-keys (reveal-page half-shown) [:page-shown :revealed-pages])
-  ;=> {:page-shown 2 :revealed-pages #{"p"}}
-
-  (:revealed-pages (reveal-page (assoc half-shown :page-shown 0))) ;=> #{}
+  (:page-shown (reveal-page half-shown)) ;=> 2
 
   (def fully-shown (assoc half-shown :page-shown 2))
   (identical? fully-shown (reveal-page fully-shown)) ;=> true
