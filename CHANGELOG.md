@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-06
+
 ### Changed
 
 - The email button copies the address. It opens a mail app when the browser cannot copy.
