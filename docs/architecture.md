@@ -9,12 +9,15 @@ Custom dispatch pattern (NOT Replicant's built-in action system). Components clo
             :history :push})
 ```
 
-Effects execute in deterministic order: `:db` first, then `:history`.
+Effects execute in deterministic order: `:db`, then `:history`, then `:animate`.
 
 | Effect | Value | What happens |
 |--------|-------|--------------|
 | `:db` | `(fn [db] db')` | `swap! app-db update root-key f` |
 | `:history` | `:push` | `pushState` URL from current state |
+| `:animate` | `(fn [db] db')` | apply `f` every `tick-ms` until it returns its input; with reduced motion, apply it until then at once |
+
+A page with `generated-by` in its frontmatter uses `:animate` with `db/reveal-page`, which shows one more word per tick the first time the page opens. After the last word, the page shows whole until the browser reloads.
 
 ## DB layer
 
@@ -22,9 +25,9 @@ Pure `db -> db` updater functions in `db.cljc`. Testable on JVM. All state lives
 
 ## Faceted tag filtering
 
-Tags are split into two categories defined in `config.edn` `:project-tags`: project tags (e.g. `lasagna-pattern`, `hibou`) and topic tags (everything else). The tag bar renders two rows with distinct styling (amber for projects, blue for topics).
+Tags are split into two categories: project tags, one per file in `content/projects/` (e.g. `lasagna-pattern`, `hibou`), and topic tags (everything else). The tag bar renders two rows with distinct styling (amber for projects, blue for topics). The project row shows each project's name, the project with the newest article first. The topic row shows the 5 most used topics and any active one, then a More/Less button for the rest (`topic-groups`).
 
-Filtering uses AND logic with a set of active tags (`:tag-filters #{}`). `toggle-tag` adds/removes a tag from the set. `filtered-posts` returns posts matching ALL selected tags. URLs encode filters as sorted `+`-separated tags: `/tags/analytics+hibou`. Legacy `/tag/x` URLs still parse correctly.
+Filtering uses a set of active tags (`:tag-filters #{}`). `toggle-tag` adds or removes a tag. A project tag replaces the active project, and topics combine with AND logic. `filtered-posts` returns posts matching ALL selected tags. `year-groups` groups them by year for the `<details>` sections: the latest year is open, and every year is open while a filter is active. URLs encode filters as sorted `+`-separated tags: `/tags/analytics+hibou`. Legacy `/tag/x` URLs still parse correctly.
 
 ## Shared utilities
 
@@ -36,10 +39,12 @@ Filtering uses AND logic with a set of active tags (`:tag-filters #{}`). `toggle
 
 ## Content pipeline
 
-Blog posts live in `content/blog/` as markdown with YAML frontmatter. Media lives in `content/media/`. The `posts-data` macro in `md.clj` loads posts at compile time: parses frontmatter (clj-yaml), extracts TLDR, validates with Malli, and embeds in the JS bundle.
+Content lives in `content/` as markdown with YAML frontmatter: posts in `blog/`, one file per project in `projects/`, and one file per page in `pages/`. Media lives in `content/media/`. The `content-data` macro in `md.clj` loads all of it at compile time into one map, `{:posts :projects :pages}`: it parses frontmatter (clj-yaml), extracts TLDRs, validates posts, projects and pages with Malli, sorts projects by their latest article, and embeds the map in the JS bundle. A project's tag is the slug of its filename, and a page's route is the slug of its filename (`/tldr`).
 
 Markdown is rendered at runtime in the browser (see `ui/core/markdown.cljc`) via marked + highlight.js, with `mermaid` code blocks rendered as diagrams. mermaid is self-hosted and loaded lazily via a `<script>` tag only on pages that contain a diagram, because bundling it would add 4.4MB to `main.js` on every page. `bb js-deps` copies the mermaid bundle from `node_modules` into the gitignored `resources/public/lib/`. `bb dist` then copies that directory into `dist/`. `bb dev`, `bb watch` and `bb build` run `js-deps` first. Diagrams follow the live light/dark theme via a `MutationObserver` on `data-theme`.
 
-Because posts are embedded at compile time, changing markdown does not hot-reload on its own. When a shadow watch is running, recompile the macro's namespace (`touch src/loicb/me/ui/core/db.cljc`) to re-expand `posts-data` and pick up the new content in the browser.
+Because content is embedded at compile time, changing markdown does not hot-reload on its own. When a shadow watch is running, recompile the macro's namespace (`touch src/loicb/me/ui/core/db.cljc`) to re-expand `content-data` and pick up the new content in the browser.
 
-`bb import-notes` copies files to `content/`, normalizes markdown (strips internal refs, converts `[[wiki links]]` to web links, rewrites `../media/` paths to `/assets/media/`), then runs `copy-assets` so imported media is published to `resources/public/assets/media/` and renders in dev.
+`bb dist` writes one `index.html` per route (home, each page, each post) from `resources/index-template.html` via `build/html.clj`, each with that page's title, description and Open Graph tags. Netlify serves an existing file before the SPA fallback in `netlify.toml`, so link previews show the right page, and the app routes from the URL as usual.
+
+`bb import-notes` copies `blog/`, `projects/`, `pages/` and `media/` to `content/`, normalizes markdown (strips internal refs, converts `[[wiki links]]` to web links, rewrites `../media/` paths to `/assets/media/`), then runs `copy-assets` so imported media is published to `resources/public/assets/media/` and renders in dev.

@@ -35,7 +35,7 @@
   [feed-name]
   (if-let [feed-config (get feed-configs feed-name)]
     (let [blog-url    (str base-url "/blog")
-          filtered    (->> (md/list-blog-files)
+          filtered    (->> (md/list-md-files md/blog-dir)
                            (mapv md/load-post)
                            (filter #(some #{feed-name} (:rss-feeds %)))
                            (sort-by :date #(compare %2 %1)))

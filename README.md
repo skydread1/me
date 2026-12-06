@@ -26,11 +26,15 @@ Static SPA — no server. Blog content is embedded at compile time. Deployed to 
 
 ## Features
 
-- **Faceted tag filtering** — two-dimensional filtering (projects + topics) with AND logic. Select multiple tags to narrow results; click again to deselect. URL encodes active filters as sorted `+`-separated tags (e.g. `/tags/analytics+hibou`) for shareable, canonical links.
+- **Projects**: one markdown file per project in `content/projects/`. Selecting its tag shows its description above its articles.
+- **Faceted tag filtering**: two-dimensional filtering, one project at a time, and topics combined with AND logic. Click a tag again to deselect it. URL encodes active filters as sorted `+`-separated tags (e.g. `/tags/analytics+hibou`) for shareable, canonical links.
+- **Year sections**: articles grouped by year in native `<details>`, the latest year open.
+- **Pages**: one markdown file per page in `content/pages/`, linked from the header. A page Claude wrote, such as the TLDR page, appears word by word the first time it opens, like a chat reply.
 - **Table of contents** — auto-generated from h2/h3 headings, collapsible via native `<details>`, with smooth-scroll anchor links and back-to-top.
 - **Dark/light theme** — toggle with localStorage persistence.
 - **RSS feeds** — per-article feed membership via frontmatter (`rss-feeds: [all, clojure]`).
-- **Compile-time content** — all blog posts embedded in the JS bundle via macros. No server, no API calls.
+- **Compile-time content**: posts, projects and pages embedded in the JS bundle via a macro. No server, no API calls.
+- **Link previews**: `bb dist` writes one `index.html` per route with that page's title, description and Open Graph tags. The preview image is the logo.
 - **Obsidian import** — `bb import-notes` normalizes vault markdown (wiki links, media paths, internal refs) for the web.
 
 ## Stack
@@ -75,7 +79,7 @@ bb watch        ; shadow-cljs watch on port 3000
 
 ## Content
 
-Blog posts are markdown files with YAML frontmatter in `content/blog/`. Media (images) lives in `content/media/`.
+Blog posts are markdown files with YAML frontmatter in `content/blog/`. Projects are one markdown file each in `content/projects/`: the filename is the project name and its slug the project tag. A project with `repos` frontmatter shows as open source, one without as closed source. Pages are one markdown file each in `content/pages/`: the filename is the page title and its slug the route. A page Claude wrote has `generated-by`, `generated-from` and `date` frontmatter for its credit line, and `layout: cards` shows its list items as cards. A page's `description` frontmatter is its link preview text, and the bio is the default. `nav` is a shorter header link text. Media (images) lives in `content/media/`.
 
 ### Importing from Obsidian
 
@@ -85,6 +89,8 @@ bb import-notes /path/to/vault/Articles
 
 The articles directory should contain:
 - `blog/` — markdown files with YAML frontmatter
+- `projects/` (optional): one markdown file per project, with optional `repos` frontmatter
+- `pages/` (optional): one markdown file per page
 - `media/` (optional) — images referenced by posts
 
 The import normalizes Obsidian-flavored markdown: converts `[[wiki links]]` to standard web links, rewrites relative media paths, and strips vault-internal sections.
@@ -124,7 +130,7 @@ bb dist
 ```
 
 Produces a `dist/` directory with all static files:
-- `index.html` with cache-busted JS reference
+- One `index.html` per route (home, each page, each post) with a cache-busted JS reference and the page's title, description and Open Graph tags
 - Optimized JS bundle (`:advanced` compilation)
 - CSS, media assets, RSS feeds
 
@@ -145,13 +151,16 @@ netlify.toml                  Netlify deploy + image CDN config
 
 content/
 ├── blog/                     Markdown posts (YAML frontmatter)
+├── projects/                 One markdown file per project
+├── pages/                    One markdown file per page
 └── media/                    Images referenced by posts
 
 src/loicb/me/
 ├── config.clj                Reads config.edn, provides site-config macro
 ├── util.cljc                 Shared utilities (slugify, strip-inline-md)
 ├── build/
-│   ├── md.clj                Post loader, posts-data macro, Malli schema
+│   ├── md.clj                Content loader, content-data macro, Malli schemas
+│   ├── html.clj              Per-route HTML pages for dist/
 │   ├── rss.clj               RSS feed generator
 │   └── import.clj            Obsidian markdown normalization
 └── ui/

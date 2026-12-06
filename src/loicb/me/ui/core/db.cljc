@@ -2,17 +2,20 @@
   "Application db — pure db->db updater functions.
 
    State lives under :app/me in the app-db atom.
-   All posts are embedded at compile time via the posts-data macro;
+   Content (posts, projects, pages) is embedded at compile time
+   by the content-data macro;
    ^:dev/always forces shadow to recompile every build so new/edited
-   markdown in content/blog/ is picked up without a cache bust."
+   markdown in content/ is picked up without a cache bust."
   (:require [clojure.string :as str]
             [loicb.me.util :as util])
   #?(:cljs (:require-macros [loicb.me.build.md :as md]
                             [loicb.me.config :as config])))
 
-(def posts
-  "Blog posts loaded at compile time (CLJS) or empty (CLJ for testing)."
-  #?(:cljs (md/posts-data) :clj []))
+(def content
+  "Posts, projects and pages loaded at compile time (CLJS) or empty (CLJ for
+   testing)."
+  #?(:cljs (md/content-data)
+     :clj  {:posts [] :projects [] :pages []}))
 
 (def site
   "Site metadata loaded at compile time (CLJS) or defaults (CLJ for testing)."
@@ -27,35 +30,44 @@
             :highlights       []
             :github           ""
             :linkedin         ""
-            :footer           ""
-            :project-tags     #{}}))
+            :email            []
+            :footer           ""}))
 
 (def app-version
   #?(:cljs (config/app-version) :clj "dev"))
 
 (def initial-db
-  {:view          :home
-   :posts         posts
-   :site          site
-   :version       app-version
-   :selected-slug nil
-   :tag-filters   #{}})
+  (merge content
+         {:view             :home
+          :site             site
+          :version          app-version
+          :selected-slug    nil
+          :tag-filters      #{}
+          :show-all-topics? false
+          :page-shown       0
+          :revealed-pages   #{}}))
 
 (defn project-tag?
   "Check if a tag is a project tag."
   [db tag]
-  (contains? (get-in db [:site :project-tags]) tag))
+  (boolean (some #(= tag (:tag %)) (:projects db))))
 
 ^:rct/test
 (comment
-  (project-tag? {:site {:project-tags #{"hibou" "magic"}}} "hibou")
-  ;=> true
+  (project-tag? {:projects [{:tag "hibou"} {:tag "magic"}]} "hibou") ;=> true
+  (project-tag? {:projects [{:tag "hibou"} {:tag "magic"}]} "clojure") ;=> false
+  )
 
-  (project-tag? {:site {:project-tags #{"hibou" "magic"}}} "clojure")
-  ;=> false
+(defn active-project
+  "The project whose tag is an active filter, if any."
+  [db]
+  (some #(when (contains? (:tag-filters db #{}) (:tag %)) %) (:projects db)))
 
-  (project-tag? {:site {:project-tags #{}}} "anything")
-  ;=> false
+^:rct/test
+(comment
+  (active-project {:projects    [{:tag "magic"} {:tag "hibou"}]
+                   :tag-filters #{"hibou" "clojure"}})
+  ;=> {:tag "hibou"}
   )
 
 ;;=============================================================================
@@ -103,43 +115,62 @@
 ;; Tags and filtering
 ;;=============================================================================
 
-(defn all-tags
-  "Collect all unique tags from posts, sorted alphabetically."
+(defn topic-tags
+  "Tags used by posts that are not project tags, sorted alphabetically."
   [db]
   (->> (:posts db)
        (mapcat :tags)
        distinct
+       (remove #(project-tag? db %))
        sort
        vec))
 
 ^:rct/test
 (comment
-  (all-tags {:posts [{:tags ["b" "a"]}
-                     {:tags ["a" "c"]}]})
-  ;=> ["a" "b" "c"]
-
-  (all-tags {:posts []})
-  ;=> []
+  (topic-tags {:posts    [{:tags ["web" "hibou"]}
+                          {:tags ["clojure" "web"]}]
+               :projects [{:tag "hibou"}]})
+  ;=> ["clojure" "web"]
   )
 
-(defn tags-by-type
-  "Split all tags into {:project-tags [...] :topic-tags [...]}.
-   Both sorted alphabetically."
+(def collapsed-topic-count 5)
+
+(defn topic-groups
+  "Topic tags on each side of the More/Less button.
+   :main holds the most used tags, most used first, plus the active ones while
+   collapsed. :more holds the rest alphabetically, shown only when expanded."
   [db]
-  (let [ptags (get-in db [:site :project-tags] #{})
-        all   (all-tags db)]
-    {:project-tags (filterv #(contains? ptags %) all)
-     :topic-tags   (filterv #(not (contains? ptags %)) all)}))
+  (let [topics (topic-tags db)
+        top    (->> topics
+                    (sort-by (frequencies (mapcat :tags (:posts db))) >)
+                    (take collapsed-topic-count))
+        main   (cond-> (set top)
+                 (not (:show-all-topics? db)) (into (:tag-filters db)))]
+    {:main (vec (concat top (remove (set top) (filter main topics))))
+     :more (filterv (complement main) topics)}))
 
 ^:rct/test
 (comment
-  (tags-by-type {:posts [{:tags ["clojure" "hibou" "magic"]}
-                         {:tags ["web" "hibou"]}]
-                 :site {:project-tags #{"hibou" "magic"}}})
-  ;=> {:project-tags ["hibou" "magic"] :topic-tags ["clojure" "web"]}
+  (def many-topics
+    {:posts       (conj (mapv (fn [t] {:tags [t]}) (map str "abcdefg"))
+                        {:tags ["g"]} {:tags ["f"]} {:tags ["g"]})
+     :tag-filters #{"e"}})
 
-  (tags-by-type {:posts [{:tags ["a"]}] :site {:project-tags #{}}})
-  ;=> {:project-tags [] :topic-tags ["a"]}
+  (topic-groups many-topics)
+  ;=> {:main ["g" "f" "a" "b" "c" "e"] :more ["d"]}
+
+  (topic-groups (assoc many-topics :show-all-topics? true))
+  ;=> {:main ["g" "f" "a" "b" "c"] :more ["d" "e"]}
+  )
+
+(defn toggle-topics
+  "Expand or collapse the topic tags."
+  [db]
+  (update db :show-all-topics? not))
+
+^:rct/test
+(comment
+  (:show-all-topics? (toggle-topics {:show-all-topics? false})) ;=> true
   )
 
 (defn filtered-posts
@@ -169,21 +200,77 @@
   ;=> 2
   )
 
-(defn selected-post
-  "Find the currently selected post by slug."
+(defn year-groups
+  "Filtered posts grouped by year, newest first. The latest year is open, and
+   every year is open while tag filters are active."
   [db]
-  (when-let [slug (:selected-slug db)]
-    (some #(when (= (:slug %) slug) %) (:posts db))))
+  (let [filtering? (boolean (seq (:tag-filters db)))]
+    (->> (filtered-posts db)
+         (partition-by #(subs (:date %) 0 4))
+         (map-indexed (fn [i posts]
+                        {:year  (subs (:date (first posts)) 0 4)
+                         :posts posts
+                         :open? (or filtering? (zero? i))})))))
 
 ^:rct/test
 (comment
-  (selected-post {:selected-slug "hello"
-                  :posts [{:slug "hello" :title "Hello"}
-                          {:slug "world" :title "World"}]})
+  (def dated-posts
+    [{:date "2025-03-01" :tags ["a"]}
+     {:date "2026-01-01" :tags ["b"]}
+     {:date "2025-01-01" :tags ["b"]}])
+
+  (year-groups {:posts dated-posts :tag-filters #{}})
+  ;=>>
+  [{:year "2026" :posts [{:date "2026-01-01"}] :open? true}
+   {:year "2025" :posts [{:date "2025-03-01"} {:date "2025-01-01"}] :open? false}]
+
+  (year-groups {:posts dated-posts :tag-filters #{"b"}})
+  ;=>> [{:year "2026" :open? true}
+  ;     {:year "2025" :posts [{:date "2025-01-01"}] :open? true}]
+  )
+
+(defn selected
+  "The item of (k db), :posts or :pages, whose slug is the selected one."
+  [db k]
+  (when-let [slug (:selected-slug db)]
+    (some #(when (= (:slug %) slug) %) (k db))))
+
+^:rct/test
+(comment
+  (selected {:selected-slug "hello"
+             :posts [{:slug "hello" :title "Hello"}
+                     {:slug "world" :title "World"}]}
+            :posts)
   ;=>> {:slug "hello" :title "Hello"}
 
-  (selected-post {:selected-slug nil :posts []})
+  (selected {:selected-slug nil :posts []} :posts)
   ;=> nil
+  )
+
+(defn document-title
+  "Browser tab title for the current view."
+  [db]
+  (util/page-title (get-in db [:site :author])
+                   (case (:view db)
+                     :detail (:title (selected db :posts))
+                     :page   (:title (selected db :pages))
+                     nil)))
+
+^:rct/test
+(comment
+  (document-title {:site          {:author "Loic"}
+                   :view          :detail
+                   :selected-slug "x"
+                   :posts         [{:slug "x" :title "Post"}]})
+  ;=> "Post | Loic"
+
+  (document-title {:site          {:author "Loic"}
+                   :view          :page
+                   :selected-slug "tldr"
+                   :pages         [{:slug "tldr" :title "TLDR"}]})
+  ;=> "TLDR | Loic"
+
+  (document-title {:site {:author "Loic"} :view :home}) ;=> "Loic"
   )
 
 (defn select-post
@@ -208,6 +295,100 @@
   ;=>> {:view :home :selected-slug nil :tag-filters #{}}
   )
 
+(defn go-page
+  "Navigate to the page with this slug, or home when no page has that slug.
+   A page that streams starts again from its first word."
+  [db slug]
+  (if (some #(= slug (:slug %)) (:pages db))
+    (assoc db :view :page :selected-slug slug :tag-filters #{} :page-shown 0)
+    (go-home db)))
+
+^:rct/test
+(comment
+  (def with-tldr {:pages [{:slug "tldr"}] :view :detail :selected-slug "x"
+                  :tag-filters #{"clojure"} :page-shown 9})
+
+  (go-page with-tldr "tldr")
+  ;=>> {:view :page :selected-slug "tldr" :tag-filters #{} :page-shown 0}
+
+  (go-page with-tldr "nope")
+  ;=>> {:view :home :selected-slug nil}
+  )
+
+(defn- stream-tokens
+  "Words of a markdown text, each with the whitespace before it. A heading or
+   list marker stays with the word after it."
+  [md-content]
+  (re-seq #"\s*(?:#+ |[-*] )?\S+" md-content))
+
+^:rct/test
+(comment
+  (stream-tokens "## Who\n\nI am.\n- **A** b")
+  ;=> ["## Who" "\n\nI" " am." "\n- **A**" " b"]
+  )
+
+(defn page-revealed
+  "The part of the open page shown so far, and whether more words are coming.
+   A page a model wrote, with :generated-by, streams in word by word the first
+   time it opens. Any other page shows whole."
+  [db]
+  (let [{:keys [slug md-content generated-by]} (selected db :pages)]
+    (if (and generated-by (not (contains? (:revealed-pages db) slug)))
+      (let [tokens (stream-tokens md-content)
+            shown  (:page-shown db)]
+        {:md-content (apply str (take shown tokens))
+         :streaming? (< shown (count tokens))})
+      {:md-content md-content
+       :streaming? false})))
+
+^:rct/test
+(comment
+  (def generated-page {:selected-slug "p"
+                       :pages         [{:slug "p" :generated-by "M" :md-content "One two three."}]
+                       :page-shown    2})
+
+  (page-revealed generated-page)
+  ;=> {:md-content "One two" :streaming? true}
+
+  (page-revealed (update-in generated-page [:pages 0] dissoc :generated-by))
+  ;=> {:md-content "One two three." :streaming? false}
+
+  (page-revealed (assoc generated-page :revealed-pages #{"p"}))
+  ;=> {:md-content "One two three." :streaming? false}
+  )
+
+(defn reveal-page
+  "Show one more word of the open page. After the last word, add the page to
+   :revealed-pages. Return db itself once every word shows or another view is
+   open."
+  [db]
+  (if (and (= :page (:view db)) (:streaming? (page-revealed db)))
+    (let [db (update db :page-shown inc)]
+      (cond-> db
+        (not (:streaming? (page-revealed db)))
+        (update :revealed-pages conj (:selected-slug db))))
+    db))
+
+^:rct/test
+(comment
+  (def half-shown {:view           :page
+                   :selected-slug  "p"
+                   :pages          [{:slug "p" :generated-by "M" :md-content "One two."}]
+                   :page-shown     1
+                   :revealed-pages #{}})
+
+  (select-keys (reveal-page half-shown) [:page-shown :revealed-pages])
+  ;=> {:page-shown 2 :revealed-pages #{"p"}}
+
+  (:revealed-pages (reveal-page (assoc half-shown :page-shown 0))) ;=> #{}
+
+  (def fully-shown (assoc half-shown :page-shown 2))
+  (identical? fully-shown (reveal-page fully-shown)) ;=> true
+
+  (def page-left (assoc half-shown :view :home))
+  (identical? page-left (reveal-page page-left)) ;=> true
+  )
+
 (defn filter-by-tag
   "Navigate to home with a single fresh tag filter."
   [db tag]
@@ -220,12 +401,14 @@
   )
 
 (defn toggle-tag
-  "Toggle a tag in the filter set. AND logic with other active tags."
+  "Toggle a tag in the filter set. Topics combine with AND logic. A project
+   replaces the active project, if any."
   [db tag]
-  (let [current (:tag-filters db #{})
-        next-filters (if (contains? current tag)
-                       (disj current tag)
-                       (conj current tag))]
+  (let [current      (:tag-filters db #{})
+        next-filters (cond
+                       (contains? current tag) (disj current tag)
+                       (project-tag? db tag)   (into #{tag} (remove #(project-tag? db %)) current)
+                       :else                   (conj current tag))]
     (assoc db :tag-filters next-filters :view :home :selected-slug nil)))
 
 ^:rct/test
@@ -238,6 +421,11 @@
 
   (:tag-filters (toggle-tag {:tag-filters #{"clojure" "web"}} "clojure"))
   ;=> #{"web"}
+
+  (:tag-filters (toggle-tag {:projects    [{:tag "magic"} {:tag "hibou"}]
+                             :tag-filters #{"magic" "clojure"}}
+                            "hibou"))
+  ;=> #{"hibou" "clojure"}
   )
 
 (defn clear-filters

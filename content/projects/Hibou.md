@@ -1,0 +1,1 @@
+An analytics platform on [Rama](https://redplanetlabs.com/), driven by configuration: one EDN config generates the Rama module, the API schemas and the UI forms. It runs in production for our client's gaming stats, as an alternative to Apache Druid.

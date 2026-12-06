@@ -1,5 +1,5 @@
 (ns loicb.me.build.import
-  "Normalize imported blog posts in content/blog/.
+  "Normalize the markdown imported into content/: blog posts, projects and pages.
 
    Transforms Obsidian-flavored markdown into renderable markdown:
    strips internal refs, converts wiki links to web links."

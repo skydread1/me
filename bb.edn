@@ -25,10 +25,11 @@
    :task (shell "npx shadow-cljs -A:dev:cljs watch app")}
 
   import-notes
-  {:doc "Import blog posts and media from Obsidian vault to content/,
+  {:doc "Import blog posts, projects, pages and media from Obsidian vault to content/,
          then publish media to resources/public/assets so images render in dev.
          Usage: bb import-notes <articles-dir>
-         Expects <articles-dir>/blog/ and optionally <articles-dir>/media/."
+         Expects <articles-dir>/blog/ and optionally <articles-dir>/projects/,
+         <articles-dir>/pages/ and <articles-dir>/media/."
    :requires ([babashka.fs :as fs]
               [loicb.me.build.import :as import])
    :task (let [articles-dir (first *command-line-args*)
@@ -36,20 +37,22 @@
                               (println "Usage: bb import-notes <articles-dir>")
                               (println "  e.g. bb import-notes /path/to/vault/Articles")
                               (System/exit 1))
-               vault-blog   (str articles-dir "/blog/")
                vault-media  (str articles-dir "/media/")
-               blog-dir     "content/blog"
                media-dir    "content/media"]
-           (when (fs/exists? blog-dir) (fs/delete-tree blog-dir))
-           (fs/create-dirs blog-dir)
-           (fs/copy-tree vault-blog blog-dir)
-           (println "Blog files copied.")
+           (doseq [dir ["blog" "projects" "pages"]
+                   :let [vault-dir   (str articles-dir "/" dir "/")
+                         content-dir (str "content/" dir)]
+                   :when (fs/exists? vault-dir)]
+             (when (fs/exists? content-dir) (fs/delete-tree content-dir))
+             (fs/create-dirs content-dir)
+             (fs/copy-tree vault-dir content-dir)
+             (import/normalize-dir! content-dir)
+             (println (str dir " copied.")))
            (when (fs/exists? vault-media)
              (when (fs/exists? media-dir) (fs/delete-tree media-dir))
              (fs/create-dirs media-dir)
              (fs/copy-tree vault-media media-dir)
              (println "Media copied."))
-           (import/normalize-dir! blog-dir)
            (run 'copy-assets)
            (println "Import complete."))}
 
@@ -83,18 +86,11 @@
   dist
   {:doc "Build and gather static files for deployment"
    :depends [build rss copy-assets]
-   :requires ([babashka.fs :as fs]
-              [clojure.edn :as edn]
-              [clojure.string :as str])
-   :task (let [dist-dir  "dist"
-               manifest  (edn/read-string (slurp "resources/public/js/manifest.edn"))
-               js-name   (->> manifest (filter (fn [m] (= :main (:module-id m)))) first :output-name)
-               rendered  (-> (slurp "resources/index-template.html")
-                             (str/replace "{{main-js}}" (str "/js/" js-name))
-                             (str/replace "{{style-css}}" "/css/style.css"))]
+   :requires ([babashka.fs :as fs])
+   :task (let [dist-dir "dist"]
            (fs/delete-tree dist-dir)
            (fs/create-dirs dist-dir)
-           (spit (str dist-dir "/index.html") rendered)
+           (clojure "-X:build" "pages" ":out-dir" (pr-str dist-dir))
            (doseq [[src dest] [["resources/public/css" "/css"]
                                ["resources/public/js" "/js"]
                                ["resources/public/assets" "/assets"]

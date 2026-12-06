@@ -1,0 +1,1 @@
+An engine that adds rounds, scoring and tournaments to any game that implements one Clojure `Game` protocol, and it implements that protocol itself. So one game-agnostic server runs more than a dozen of our client's card and mahjong games.

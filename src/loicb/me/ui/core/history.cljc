@@ -4,7 +4,9 @@
    Routes:
    /                    -> home (all posts)
    /blog/:slug          -> post detail
-   /tags/:name+:name    -> home filtered by tags (AND)"
+   /:slug               -> page, such as /tldr
+   /tags/:name+:name    -> home filtered by tags (AND)
+   A trailing slash is accepted on every route."
   (:require [clojure.string :as str]))
 
 (defn encode-uri [s]
@@ -23,6 +25,7 @@
               (str "/tags/" (->> tag-filters sort (map encode-uri) (str/join "+")))
               "/")
     :detail (str "/blog/" (encode-uri selected-slug))
+    :page   (str "/" (encode-uri selected-slug))
     "/"))
 
 ^:rct/test
@@ -39,6 +42,8 @@
   (state->path {:view :detail :selected-slug "my-post"})
   ;=> "/blog/my-post"
 
+  (state->path {:view :page :selected-slug "tldr"}) ;=> "/tldr"
+
   (state->path {:view :unknown})
   ;=> "/"
   )
@@ -47,7 +52,7 @@
   "Parse URL path to {:view ... :slug ... :tags ...}.
    Supports /tags/a+b (multi-tag) and /tag/a (legacy single-tag)."
   [path]
-  (let [path (or path "/")]
+  (let [path (str/replace (or path "/") #"(.)/+$" "$1")]
     (cond
       (or (= path "/") (= path ""))
       {:view :home}
@@ -65,6 +70,9 @@
 
        (when-let [[_ slug] (re-matches #"/blog/(.+)" path)]
          {:view :detail :slug (decode-uri slug)})
+
+       (when-let [[_ slug] (re-matches #"/([^/]+)" path)]
+         {:view :page :slug (decode-uri slug)})
 
        {:view :home}))))
 
@@ -84,6 +92,11 @@
 
   (path->state "/blog/my-post")
   ;=> {:view :detail :slug "my-post"}
+
+  (path->state "/blog/my-post/")
+  ;=> {:view :detail :slug "my-post"}
+
+  (path->state "/tldr") ;=> {:view :page :slug "tldr"}
 
   (path->state "/unknown/path")
   ;=> {:view :home}

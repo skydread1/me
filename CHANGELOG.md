@@ -7,8 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A TLDR page and an Open Source page, linked from the header.
+- Project descriptions above a project's articles, with its repos or a closed source label.
+- Link previews with the article title, summary and logo.
+- Articles grouped by year.
+- Reading time on articles.
+- An email button in the header.
+- Frontmatter checks for projects and pages.
+
+### Changed
+
+- A new home page intro. The highlights link to their tag.
+- The topic filter shows the 5 most used topics, and a More button shows the rest.
+- One project tag at a time, shown with the project name.
+- Smaller text, header and profile on phones.
+- The browser tab shows the article title.
+
 ### Fixed
 
+- Article dates and the header name broke over two lines on phones.
+- A URL with a trailing slash opened an empty page.
+- Inline code was smaller than the text, and used the default font in summaries.
 - The import skips code when it rewrites media paths.
 
 ## [0.7.1] - 2026-09-17

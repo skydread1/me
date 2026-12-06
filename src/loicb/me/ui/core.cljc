@@ -2,8 +2,9 @@
   "Portfolio SPA entry point — dispatch-of effect pattern.
 
    dispatch-of creates a dispatch function that routes effect maps:
-   - :db      — pure state updater (swap! app-db update root-key f)
-   - :history — pushState URL update
+   - :db applies a pure state updater (swap! app-db update root-key f)
+   - :history pushes the URL with pushState
+   - :animate applies a state updater every tick-ms until it returns its input
 
    No server communication. All data embedded at compile time."
   (:require #?(:cljs [replicant.dom :as r])
@@ -48,9 +49,25 @@
 
 (def effect-order
   "Execution order for effect types.
-   :db      — state update first (history sees updated state)
-   :history — pushState last (URL reflects final state)"
-  [:db :history])
+   :db runs first, so :history sees the updated state.
+   :history runs next, so the URL reflects the state after :db.
+   :animate runs last, so its ticks start from the state after :db."
+  [:db :history :animate])
+
+(def tick-ms 16)
+
+(defn settle
+  "Apply db updater f until it returns its input."
+  [f db]
+  (let [next-db (f db)]
+    (if (identical? next-db db)
+      db
+      (recur f next-db))))
+
+^:rct/test
+(comment
+  (settle #(if (< % 3) (inc %) %) 0) ;=> 3
+  )
 
 #?(:cljs
    (defn dispatch-of
@@ -58,7 +75,14 @@
       Returns a single closure with a self-reference via volatile.
       Effects execute in `effect-order`, not map iteration order."
      [app-db root-key]
-     (let [self (volatile! nil)
+     (let [self  (volatile! nil)
+           timer (volatile! nil)
+           tick! (fn tick! [f]
+                   (let [db      (get @app-db root-key)
+                         next-db (f db)]
+                     (when-not (identical? db next-db)
+                       (swap! app-db assoc root-key next-db)
+                       (vreset! timer (js/setTimeout #(tick! f) tick-ms)))))
            dispatch!
            (fn [effects]
              (doseq [type effect-order
@@ -66,7 +90,11 @@
                      :when (some? effect-def)]
                (case type
                  :db      (swap! app-db update root-key effect-def)
-                 :history (history/push-state! (get @app-db root-key)))))]
+                 :history (history/push-state! (get @app-db root-key))
+                 :animate (do (js/clearTimeout @timer)
+                              (if (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)"))
+                                (swap! app-db update root-key (partial settle effect-def))
+                                (tick! effect-def))))))]
        (vreset! self dispatch!)
        dispatch!)))
 
@@ -91,6 +119,7 @@
                     (r/render el (views/app-view
                                   {:loicb.me.ui.core.views/db        new-db
                                    :loicb.me.ui.core.views/dispatch! dispatch!})))
+                  (set! (.-title js/document) (db/document-title new-db))
                   (when (should-scroll-top? old-db new-db)
                     (js/window.scrollTo 0 0))))))
 
@@ -106,6 +135,7 @@
        (case view
          :home   (dispatch! {:db (fn [d] (assoc d :view :home :tag-filters (or tags #{}) :selected-slug nil))})
          :detail (dispatch! {:db (fn [d] (db/select-post d slug))})
+         :page   (dispatch! {:db #(db/go-page % slug) :animate db/reveal-page})
          nil))))
 
 #?(:cljs

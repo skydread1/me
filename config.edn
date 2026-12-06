@@ -6,14 +6,14 @@
   :company      "Flybot"
   :company-url  "https://www.flybot.sg"
   :location     "Singapore"
-  :bio          "Production systems, developer tooling, and the architecture decisions behind them."
-  :career-start 2018
-  :highlights   [{:label "Clojure"             :type :topic}
-                 {:label "AI-powered workflows" :type :project}]
+  :bio          "I lead the engineering team at Flybot. AI now writes much of our code, so I spend my time on design, and we ship faster. Software has never been more fun to build."
+  :career-start 2020
+  :highlights   [{:label "Clojure"              :tag "clojure"}
+                 {:label "AI-powered workflows" :tag "llm"}]
   :github       "https://github.com/skydread1"
   :linkedin     "https://www.linkedin.com/in/blanchardloic/"
-  :footer       "Built with Clojure(script)"
-  :project-tags #{"lasagna-pattern" "magic" "hibou" "meta-game" "portfolio"}}
+  :email        ["me" "loicb.dev"]
+  :footer       "Built with ClojureScript. Written in Obsidian."}
 
  :rss-feeds
  {"clojure" {:title       "Loic Blanchard - Clojure Blog Feed"

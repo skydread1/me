@@ -1,13 +1,14 @@
 (ns loicb.me.build.md
-  "Markdown file loader for blog posts.
+  "Markdown loader for the site content in content/: blog posts, projects
+   and pages.
 
-   Reads from content/blog/, parses YAML frontmatter via clj-yaml,
-   extracts TLDR sections, and derives slug and title from filename.
+   Parses YAML frontmatter via clj-yaml, extracts TLDR sections, and derives
+   slug and title from filename. A project file's slug is its project tag.
 
    Raw markdown is stored (not HTML). Rendering happens at runtime
    in the browser via marked + highlight.js.
 
-   Provides a macro `posts-data` for embedding posts in CLJS at compile time."
+   Provides the macro `content-data` for embedding content in CLJS at compile time."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clj-yaml.core :as yaml]
@@ -15,7 +16,16 @@
             [malli.error :as me]
             [loicb.me.util :as util]))
 
-(def content-dir "./content/blog/")
+(def blog-dir "./content/blog/")
+
+(def projects-dir "./content/projects/")
+
+(def pages-dir "./content/pages/")
+
+(def words-per-minute 200)
+
+(def repos-schema
+  [:vector [:vector :string]])
 
 (def post-schema
   [:map
@@ -24,9 +34,32 @@
    [:date :string]
    [:md-content :string]
    [:md-content-short :string]
+   [:reading-minutes :int]
    [:tags {:optional true} [:vector :string]]
    [:rss-feeds {:optional true} [:vector :string]]
-   [:repos {:optional true} [:vector [:vector :string]]]])
+   [:repos {:optional true} repos-schema]])
+
+(def project-schema
+  [:map
+   [:tag :string]
+   [:name :string]
+   [:md-content :string]
+   [:repos {:optional true} repos-schema]])
+
+(def page-schema
+  [:and
+   [:map
+    [:slug :string]
+    [:title :string]
+    [:md-content :string]
+    [:description {:optional true} :string]
+    [:nav {:optional true} :string]
+    [:layout {:optional true} [:enum "cards"]]
+    [:generated-by {:optional true} :string]
+    [:generated-from {:optional true} :string]
+    [:date {:optional true} :string]]
+   [:fn {:error/message "a page with generated-by needs a date"}
+    (fn [{:keys [generated-by date]}] (or (nil? generated-by) (some? date)))]])
 
 (defn filepath->slug
   "Derive URL slug from filepath.
@@ -77,6 +110,21 @@
 
   (extract-tldr "## Introduction\n\nNo TLDR here.")
   ;=> {:tldr "" :full-content "## Introduction\n\nNo TLDR here."}
+  )
+
+(defn reading-minutes
+  "Estimated reading time in whole minutes, at least 1."
+  [markdown-content]
+  (-> (count (re-seq #"\S+" markdown-content))
+      (/ words-per-minute)
+      Math/ceil
+      long
+      (max 1)))
+
+^:rct/test
+(comment
+  (reading-minutes (str/join " " (repeat 401 "word"))) ;=> 3
+  (reading-minutes "") ;=> 1
   )
 
 (defn parse-frontmatter
@@ -140,15 +188,26 @@
   ;=> ["a" "b"]
   )
 
-(defn validate-post
-  "Validate a post map against schema. Throws with humanized errors on failure."
-  [post file-path]
-  (when-let [explanation (m/explain post-schema post)]
-    (throw (ex-info (str "Invalid post: " file-path "\n"
+(defn validate
+  "Return item when it matches schema. Throw with humanized errors otherwise."
+  [schema file-path item]
+  (when-let [explanation (m/explain schema item)]
+    (throw (ex-info (str "Invalid content file: " file-path "\n"
                          (pr-str (me/humanize explanation)))
                     {:file   file-path
                      :errors (me/humanize explanation)})))
-  post)
+  item)
+
+^:rct/test
+(comment
+  (validate page-schema "TLDR.md" {:slug "tldr" :title "TLDR" :md-content ""})
+  ;=>> {:slug "tldr"}
+
+  (try (validate page-schema "TLDR.md"
+                 {:slug "tldr" :title "TLDR" :md-content "" :generated-by "Claude"})
+       (catch clojure.lang.ExceptionInfo e (:errors (ex-data e))))
+  ;=> ["a page with generated-by needs a date"]
+  )
 
 (defn load-post
   "Load a markdown file into a post map.
@@ -163,22 +222,73 @@
                  (assoc :slug             (filepath->slug file-path)
                         :title            (filepath->title file-path)
                         :md-content       full-content
-                        :md-content-short tldr))]
-    (validate-post post file-path)))
+                        :md-content-short tldr
+                        :reading-minutes  (reading-minutes full-content)))]
+    (validate post-schema file-path post)))
 
-(defn list-blog-files
-  "List all .md files in content-dir."
-  []
-  (when-let [dir (io/file content-dir)]
+(defn list-md-files
+  "List all .md files in dir, or nil when dir does not exist."
+  [dir]
+  (let [dir (io/file dir)]
     (when (.isDirectory dir)
       (->> (.listFiles dir)
            (filter #(str/ends-with? (.getName %) ".md"))
            (map str)
            sort))))
 
-(defmacro posts-data
-  "Embed blog post data in the CLJS bundle at compile time.
-   Reads the filesystem at every macro expansion so new posts
-   appear after a `db.cljc` recompile without restarting the JVM."
+(defn load-md-file
+  "Load a markdown file into its normalized frontmatter plus :md-content."
+  [file-path]
+  (let [{:keys [metadata body]} (parse-frontmatter (slurp file-path))]
+    (assoc (normalize-metadata metadata) :md-content body)))
+
+(defn load-project
+  "Load a project file. The filename is the project name, its slug the project tag."
+  [file-path]
+  (validate project-schema file-path
+            (assoc (load-md-file file-path)
+                   :tag  (filepath->slug file-path)
+                   :name (filepath->title file-path))))
+
+(defn load-page
+  "Load a page file. The filename is the page title, its slug the page route."
+  [file-path]
+  (validate page-schema file-path
+            (assoc (load-md-file file-path)
+                   :slug  (filepath->slug file-path)
+                   :title (filepath->title file-path))))
+
+(defn sort-by-latest-post
+  "Sort projects by the date of their latest article, newest first.
+   Projects without articles come last."
+  [projects posts]
+  (let [latest (fn [{:keys [tag]}]
+                 (->> posts
+                      (keep #(when (some #{tag} (:tags %)) (:date %)))
+                      sort
+                      last))]
+    (vec (sort-by latest #(compare %2 %1) projects))))
+
+^:rct/test
+(comment
+  (sort-by-latest-post [{:tag "old"} {:tag "none"} {:tag "new"}]
+                       [{:date "2020-01-01" :tags ["old"]}
+                        {:date "2026-01-01" :tags ["new"]}
+                        {:date "2021-01-01" :tags ["old"]}])
+  ;=> [{:tag "new"} {:tag "old"} {:tag "none"}]
+  )
+
+(defn load-content
+  "All site content: posts, projects and pages."
   []
-  (mapv load-post (list-blog-files)))
+  (let [posts (mapv load-post (list-md-files blog-dir))]
+    {:posts    posts
+     :projects (sort-by-latest-post (map load-project (list-md-files projects-dir)) posts)
+     :pages    (mapv load-page (list-md-files pages-dir))}))
+
+(defmacro content-data
+  "Embed all site content in the CLJS bundle at compile time.
+   Reads the filesystem at every macro expansion so new content
+   appears after a `db.cljc` recompile without restarting the JVM."
+  []
+  (load-content))

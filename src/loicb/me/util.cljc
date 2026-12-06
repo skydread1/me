@@ -26,8 +26,21 @@
   ;=> "getting-started-with-replicant-md"
   )
 
+(defn page-title
+  "Browser tab title: the page name followed by the author, or the author alone."
+  [author page-name]
+  (if page-name
+    (str page-name " | " author)
+    author))
+
+^:rct/test
+(comment
+  (page-title "Loic" "Making MAGIC Stable") ;=> "Making MAGIC Stable | Loic"
+  (page-title "Loic" nil) ;=> "Loic"
+  )
+
 (defn strip-inline-md
-  "Remove inline markdown formatting from heading text.
+  "Remove inline markdown formatting from text, for headings and plain-text summaries.
    Strips: backtick code, bold, italic, links, images."
   [text]
   (-> text
