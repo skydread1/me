@@ -146,14 +146,18 @@
   )
 
 (defn media-paths->absolute
-  "Rewrite relative media paths to absolute /assets/media/ paths."
+  "Rewrite relative media paths to absolute /assets/media/ paths.
+   Skips code blocks (fenced and inline)."
   [content]
-  (str/replace content #"\.\./media/" "/assets/media/"))
+  (outside-code-blocks #(str/replace % #"\.\./media/" "/assets/media/") content))
 
 ^:rct/test
 (comment
   (media-paths->absolute "![img](../media/git/flow.png)")
   ;=> "![img](/assets/media/git/flow.png)"
+
+  (media-paths->absolute "rewrites `../media/` paths")
+  ;=> "rewrites `../media/` paths"
   )
 
 (defn normalize-content

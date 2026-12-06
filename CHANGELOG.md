@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The import skips code when it rewrites media paths.
+
 ## [0.7.1] - 2026-09-17
 
 ### Fixed
