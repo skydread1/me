@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The email button copies the address. It opens a mail app when the browser cannot copy.
+
 ### Fixed
 
 - The TLDR animation played again when you left the page before its end.

@@ -5,6 +5,11 @@
    - :db applies a pure state updater (swap! app-db update root-key f)
    - :history pushes the URL with pushState
    - :animate applies a state updater every tick-ms until it returns its input
+   - :theme :toggle switches between dark and light mode
+   - :copy writes text to the clipboard, then dispatches :then, or :else when
+     the browser cannot copy
+   - :toast shows a message for toast-ms
+   - :navigate leaves the page for a URL, such as a mailto: link
 
    No server communication. All data embedded at compile time."
   (:require #?(:cljs [replicant.dom :as r])
@@ -44,6 +49,40 @@
   )
 
 ;;=============================================================================
+;; Theme
+;;=============================================================================
+
+#?(:cljs
+   (defn toggle-theme!
+     "Toggle dark/light theme. Persists to localStorage."
+     []
+     (let [body      (.-body js/document)
+           current   (.getAttribute body "data-theme")
+           new-theme (if (= current "dark") "light" "dark")]
+       (.setAttribute body "data-theme" new-theme)
+       (js/localStorage.setItem "theme" new-theme)
+       (swap! app-db identity))))
+
+#?(:cljs
+   (defn init-theme!
+     "Resolve and apply the initial theme.
+      Priority: saved choice in localStorage > OS prefers-color-scheme.
+      Also subscribes to live OS-theme changes for users who haven't picked one."
+     []
+     (let [body          (.-body js/document)
+           saved         (js/localStorage.getItem "theme")
+           os-dark-mql   (.matchMedia js/window "(prefers-color-scheme: dark)")
+           prefers-dark? (.-matches os-dark-mql)
+           theme         (or saved (when prefers-dark? "dark"))]
+       (when theme
+         (.setAttribute body "data-theme" theme))
+       (.addEventListener os-dark-mql "change"
+                          (fn [^js e]
+                            (when-not (js/localStorage.getItem "theme")
+                              (.setAttribute body "data-theme"
+                                             (if (.-matches e) "dark" "light"))))))))
+
+;;=============================================================================
 ;; Dispatch
 ;;=============================================================================
 
@@ -51,10 +90,13 @@
   "Execution order for effect types.
    :db runs first, so :history sees the updated state.
    :history runs next, so the URL reflects the state after :db.
-   :animate runs last, so its ticks start from the state after :db."
-  [:db :history :animate])
+   :animate runs after :db, so its ticks start from the state after :db.
+   :navigate runs last, because the browser leaves the page."
+  [:db :history :animate :theme :copy :toast :navigate])
 
 (def tick-ms 16)
+
+(def toast-ms 2000)
 
 (defn settle
   "Apply db updater f until it returns its input."
@@ -75,8 +117,9 @@
       Returns a single closure with a self-reference via volatile.
       Effects execute in `effect-order`, not map iteration order."
      [app-db root-key]
-     (let [self  (volatile! nil)
-           timer (volatile! nil)
+     (let [self        (volatile! nil)
+           timer       (volatile! nil)
+           toast-timer (volatile! nil)
            tick! (fn tick! [f]
                    (let [db      (get @app-db root-key)
                          next-db (f db)]
@@ -94,7 +137,20 @@
                  :animate (do (js/clearTimeout @timer)
                               (if (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)"))
                                 (swap! app-db update root-key (partial settle effect-def))
-                                (tick! effect-def))))))]
+                                (tick! effect-def)))
+                 :theme    (toggle-theme!)
+                 :copy     (let [{:keys [text then else]} effect-def
+                                 ^js clipboard (.-clipboard js/navigator)]
+                             (if clipboard
+                               (.then (.writeText clipboard text)
+                                      (fn [_] (@self then))
+                                      (fn [_] (@self else)))
+                               (@self else)))
+                 :toast    (do (js/clearTimeout @toast-timer)
+                               (@self {:db #(assoc % :toast effect-def)})
+                               (vreset! toast-timer
+                                        (js/setTimeout #(@self {:db (fn [d] (dissoc d :toast))}) toast-ms)))
+                 :navigate (set! (.-location js/window) effect-def))))]
        (vreset! self dispatch!)
        dispatch!)))
 
@@ -145,40 +201,6 @@
      (when-let [parsed (history/path->state (history/current-path))]
        (on-popstate parsed)
        (history/replace-state! (get @app-db root-key)))))
-
-;;=============================================================================
-;; Theme
-;;=============================================================================
-
-#?(:cljs
-   (defn ^:export toggle-theme!
-     "Toggle dark/light theme. Persists to localStorage."
-     []
-     (let [body      (.-body js/document)
-           current   (.getAttribute body "data-theme")
-           new-theme (if (= current "dark") "light" "dark")]
-       (.setAttribute body "data-theme" new-theme)
-       (js/localStorage.setItem "theme" new-theme)
-       (swap! app-db identity))))
-
-#?(:cljs
-   (defn init-theme!
-     "Resolve and apply the initial theme.
-      Priority: saved choice in localStorage > OS prefers-color-scheme.
-      Also subscribes to live OS-theme changes for users who haven't picked one."
-     []
-     (let [body          (.-body js/document)
-           saved         (js/localStorage.getItem "theme")
-           os-dark-mql   (.matchMedia js/window "(prefers-color-scheme: dark)")
-           prefers-dark? (.-matches os-dark-mql)
-           theme         (or saved (when prefers-dark? "dark"))]
-       (when theme
-         (.setAttribute body "data-theme" theme))
-       (.addEventListener os-dark-mql "change"
-                          (fn [^js e]
-                            (when-not (js/localStorage.getItem "theme")
-                              (.setAttribute body "data-theme"
-                                             (if (.-matches e) "dark" "light"))))))))
 
 ;;=============================================================================
 ;; Initialization

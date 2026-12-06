@@ -9,13 +9,17 @@ Custom dispatch pattern (NOT Replicant's built-in action system). Components clo
             :history :push})
 ```
 
-Effects execute in deterministic order: `:db`, then `:history`, then `:animate`.
+Effects execute in deterministic order: `:db`, `:history`, `:animate`, `:theme`, `:copy`, `:toast`, then `:navigate`.
 
 | Effect | Value | What happens |
 |--------|-------|--------------|
 | `:db` | `(fn [db] db')` | `swap! app-db update root-key f` |
 | `:history` | `:push` | `pushState` URL from current state |
 | `:animate` | `(fn [db] db')` | apply `f` every `tick-ms` until it returns its input; with reduced motion, apply it until then at once |
+| `:theme` | `:toggle` | switch `data-theme` on `<body>` between dark and light, and save the choice in `localStorage` |
+| `:copy` | `{:text … :then {…} :else {…}}` | write `:text` to the clipboard, then dispatch `:then`; dispatch `:else` when the browser cannot copy |
+| `:toast` | message | put the message under `:toast` in the db, and remove it after `toast-ms` |
+| `:navigate` | URL | `set!` the browser location, for example to a `mailto:` link |
 
 A page with `generated-by` in its frontmatter uses `:animate` with `db/reveal-page`, which shows one more word per tick the first time the page opens. A later open shows the page whole, until the browser reloads.
 

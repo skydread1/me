@@ -63,42 +63,37 @@
         {:href linkedin :target "_blank" :title "LinkedIn"}
         [:svg {:viewBox "0 0 24 24" :width "20" :height "20" :fill "currentColor"}
          [:path {:d "M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"}]]]
-       #?(:cljs
-          [:button.icon-link
-           {:title "Email"
-            :on {:click #(set! (.-href js/location)
-                               (apply str "mailto:" (interpose "@" (get-in db [:site :email]))))}}
-           [:svg {:viewBox "0 0 24 24" :width "20" :height "20" :fill "none" :stroke "currentColor" :stroke-width "2" :stroke-linecap "round" :stroke-linejoin "round"}
-            [:rect {:x "2" :y "4" :width "20" :height "16" :rx "2"}]
-            [:path {:d "M22 7l-10 6L2 7"}]]])
+       [:button.icon-link
+        {:title "Copy email address"
+         :on {:click #(let [address (apply str (interpose "@" (get-in db [:site :email])))]
+                        (dispatch! {:copy {:text address
+                                           :then {:toast "Email address copied"}
+                                           :else {:navigate (str "mailto:" address)}}}))}}
+        [:svg {:viewBox "0 0 24 24" :width "20" :height "20" :fill "none" :stroke "currentColor" :stroke-width "2" :stroke-linecap "round" :stroke-linejoin "round"}
+         [:rect {:x "2" :y "4" :width "20" :height "16" :rx "2"}]
+         [:path {:d "M22 7l-10 6L2 7"}]]]
        [:a.icon-link.rss-link
         {:href "/blog/rss/all-feed.xml" :target "_blank" :title "RSS Feed"}
         [:svg {:viewBox "0 0 24 24" :width "20" :height "20" :fill "currentColor"}
          [:circle {:cx "6.18" :cy "17.82" :r "2.18"}]
          [:path {:d "M4 4.44v2.83c7.03 0 12.73 5.7 12.73 12.73h2.83c0-8.59-6.97-15.56-15.56-15.56zm0 5.66v2.83c3.9 0 7.07 3.17 7.07 7.07h2.83c0-5.47-4.43-9.9-9.9-9.9z"}]]]
-       #?(:cljs
-          [:button.theme-toggle
-           {:title "Toggle theme"
-            :on {:click (fn [_]
-                          (let [body    (.-body js/document)
-                                current (.getAttribute body "data-theme")
-                                next-t  (if (= current "dark") "light" "dark")]
-                            (.setAttribute body "data-theme" next-t)
-                            (js/localStorage.setItem "theme" next-t)))}}
-           [:span.show-light
-            [:svg {:viewBox "0 0 24 24" :width "18" :height "18" :fill "none" :stroke "currentColor" :stroke-width "2" :stroke-linecap "round" :stroke-linejoin "round"}
-             [:path {:d "M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"}]]]
-           [:span.show-dark
-            [:svg {:viewBox "0 0 24 24" :width "18" :height "18" :fill "none" :stroke "currentColor" :stroke-width "2" :stroke-linecap "round" :stroke-linejoin "round"}
-             [:circle {:cx "12" :cy "12" :r "5"}]
-             [:line {:x1 "12" :y1 "1" :x2 "12" :y2 "3"}]
-             [:line {:x1 "12" :y1 "21" :x2 "12" :y2 "23"}]
-             [:line {:x1 "4.22" :y1 "4.22" :x2 "5.64" :y2 "5.64"}]
-             [:line {:x1 "18.36" :y1 "18.36" :x2 "19.78" :y2 "19.78"}]
-             [:line {:x1 "1" :y1 "12" :x2 "3" :y2 "12"}]
-             [:line {:x1 "21" :y1 "12" :x2 "23" :y2 "12"}]
-             [:line {:x1 "4.22" :y1 "19.78" :x2 "5.64" :y2 "18.36"}]
-             [:line {:x1 "18.36" :y1 "5.64" :x2 "19.78" :y2 "4.22"}]]]])]]]))
+       [:button.theme-toggle
+        {:title "Toggle theme"
+         :on {:click #(dispatch! {:theme :toggle})}}
+        [:span.show-light
+         [:svg {:viewBox "0 0 24 24" :width "18" :height "18" :fill "none" :stroke "currentColor" :stroke-width "2" :stroke-linecap "round" :stroke-linejoin "round"}
+          [:path {:d "M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"}]]]
+        [:span.show-dark
+         [:svg {:viewBox "0 0 24 24" :width "18" :height "18" :fill "none" :stroke "currentColor" :stroke-width "2" :stroke-linecap "round" :stroke-linejoin "round"}
+          [:circle {:cx "12" :cy "12" :r "5"}]
+          [:line {:x1 "12" :y1 "1" :x2 "12" :y2 "3"}]
+          [:line {:x1 "12" :y1 "21" :x2 "12" :y2 "23"}]
+          [:line {:x1 "4.22" :y1 "4.22" :x2 "5.64" :y2 "5.64"}]
+          [:line {:x1 "18.36" :y1 "18.36" :x2 "19.78" :y2 "19.78"}]
+          [:line {:x1 "1" :y1 "12" :x2 "3" :y2 "12"}]
+          [:line {:x1 "21" :y1 "12" :x2 "23" :y2 "12"}]
+          [:line {:x1 "4.22" :y1 "19.78" :x2 "5.64" :y2 "18.36"}]
+          [:line {:x1 "18.36" :y1 "5.64" :x2 "19.78" :y2 "4.22"}]]]]]]]))
 
 (defn tag-classes
   "Build CSS class vector for a tag button/badge."
@@ -310,4 +305,6 @@
       [::post-list-view props])]
    [:footer.site-footer
     [:span (:footer (:site db))]
-    [:span.version (str "v" (:version db))]]])
+    [:span.version (str "v" (:version db))]]
+   (when-let [message (:toast db)]
+     [:div.toast {:role "status"} message])])
