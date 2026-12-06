@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The TLDR animation played again when you left the page before its end.
 - Active tags in dark mode had white text on light blue, which was hard to read.
+- The Authy link in the password security article led to a missing page.
+- The Portfolio project description showed as a code block.
 
 ## [0.8.0] - 2026-12-06
 

@@ -95,7 +95,7 @@ That is also why an authenticator app beats SMS. SMS codes travel over the phone
 
 I use [Ente Auth](https://ente.com/auth/) as my authenticator: it is free, open source, externally audited (by Cure53, Symbolic Software, and Fallible), and runs on Android, iOS, desktop, and the web. Most importantly, it backs up your 2FA secrets across devices with end-to-end encryption. The backup matters: if you lose your phone, you restore your codes on a new device instead of re-enrolling every account one by one.
 
-I ruled out the two obvious alternatives. [Authy](https://www.twilio.com/en-us/user-authentication-identity/authy) is closed source, owned by Twilio, and in 2024 an unauthenticated API endpoint let anyone check whether a phone number had an Authy account; attackers compiled 33 million of them. [Google Authenticator](https://support.google.com/accounts/answer/1066447) syncs your secrets to your Google account without end-to-end encryption, and it chains your 2FA to that account: if Google locks you out, your codes go with it.
+I ruled out the two obvious alternatives. [Authy](https://www.authy.com/) is closed source, owned by Twilio, and in 2024 an unauthenticated API endpoint let anyone check whether a phone number had an Authy account; attackers compiled 33 million of them. [Google Authenticator](https://support.google.com/accounts/answer/1066447) syncs your secrets to your Google account without end-to-end encryption, and it chains your 2FA to that account: if Google locks you out, your codes go with it.
 
 ### Where to enable 2FA
 
