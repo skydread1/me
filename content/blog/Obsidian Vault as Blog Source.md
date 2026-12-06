@@ -11,15 +11,15 @@ rss-feeds:
 ---
 ## TLDR
 
-My Obsidian vault is the single source of truth for my blog [loicb.dev](https://www.loicb.dev): articles live next to the working notes that informed them, and the website ([open source](https://github.com/skydread1/me)) is just a renderer. Frontmatter is the schema, the TLDR section becomes the home page preview and the RSS description, and mermaid diagrams render in Obsidian while writing and on the site theme-aware. Markdown files are the contract.
+My Obsidian vault is the single source of truth for my blog [loicb.dev](https://www.loicb.dev): articles, project descriptions and pages live next to the working notes that informed them, and the website ([open source](https://github.com/skydread1/me)) only renders them. The frontmatter is the schema, and the TLDR section becomes the home page preview and the RSS description. One mermaid block renders in Obsidian while I write and on the site, in light and dark mode.
 
 ## Context
 
-Most blog setups separate the content from the knowledge that produced it. You research in one tool, draft in another, publish through a third, and the published post ends up floating in isolation, disconnected from the investigation notes, design sketches, and code experiments that made it possible.
+Every article on [loicb.dev](https://www.loicb.dev) started as notes: debugging sessions, architecture decisions, project retrospectives. In most blog setups the published post lives in a different tool from those notes, so nothing links the article to the research behind it.
 
-Every article on [loicb.dev](https://www.loicb.dev) started as notes: debugging sessions, architecture decisions, project retrospectives. The article is the polished output, but the notes are the working knowledge, and I wanted both in the same place, linked to each other, visible in the same graph. The website ([github.com/skydread1/me](https://github.com/skydread1/me)) should consume the markdown and render it. Nothing more.
+I wanted both in the same place, linked to each other and visible in the same graph. So the articles stay in the vault, and the website only reads the markdown and renders it.
 
-In this article I will show how the vault is organized for publishing, how frontmatter and the TLDR section drive the website build, and how mermaid lets one diagram source render everywhere.
+In this article I will show how the vault is organized for publishing, how frontmatter and the TLDR section drive the website build, how projects and pages come from the same vault, and how mermaid lets one diagram source render everywhere.
 
 ## Vault structure
 
@@ -29,6 +29,8 @@ Two vault directories matter for this article, one published, one private:
 dev-notes/
 ├── Articles/
 │   ├── blog/          # Published article sources
+│   ├── projects/      # One file per project
+│   ├── pages/         # One file per site page
 │   └── media/         # Images organized by article topic
 ├── Notes/             # Technical notes and learnings (never deployed)
 └── CLAUDE.md          # Vault conventions
@@ -40,7 +42,7 @@ This tree is only a slice of the vault. The full vault holds much more (company 
 
 Articles and notes are both plain markdown files in the same vault, so they share the same graph view, the same search, the same backlinks panel. The only difference is the directory, which decides whether a file gets published.
 
-One convention keeps the two worlds aligned: **the filename is the title**. Obsidian displays the filename as the note title (so notes carry no H1 heading), and the website derives both the post title and its URL slug from that same filename. `Deploying a Clojure App to AWS with App Runner.md` becomes `/blog/deploying-a-clojure-app-to-aws-with-app-runner`. There is no `title` field to keep in sync because there is nothing to sync.
+One convention keeps the two worlds aligned: **the filename is the title**. Obsidian displays the filename as the note title (so notes carry no H1 heading), and the website derives both the post title and its URL slug from that same filename. `Deploying a Clojure App to AWS with App Runner.md` becomes `/blog/deploying-a-clojure-app-to-aws-with-app-runner`. So an article has no `title` field.
 
 ## Articles as connected notes
 
@@ -49,11 +51,12 @@ Every article ends with an `## Internal refs` section, wiki links to the vault n
 ```markdown
 ## Internal refs
 
-- [[Lasagna Pattern Flybot Website]]
-- [[Flybot Domain and Redirect Setup]]
+- [[OIDC Trust Policies]]
+- [[App Runner Pricing]]
+- [[Datahike Migration]]
 ```
 
-In Obsidian, these links create edges in the graph view, so published articles and private notes show up as one connected graph instead of two separate collections. The diagram below shows the shape for an article about an AWS deployment:
+In Obsidian, these links create edges in the graph view, so published articles and private notes show up as one connected graph instead of two separate collections. The diagram below shows the shape for that example, an article about an AWS deployment:
 
 ```mermaid
 flowchart TD
@@ -70,13 +73,11 @@ flowchart TD
     art --> n3
 ```
 
-The whole `Internal refs` section is stripped at import time, so the published post never exposes private notes. But the trail stays in the vault: when I open an article in Obsidian, the backlinks panel shows the raw research behind it and every other note that references it. Articles are not isolated documents; they are nodes in the same knowledge graph as everything else.
+The whole `Internal refs` section is stripped at import time, so the published post never exposes private notes. But the trail stays in the vault: when I open an article in Obsidian, the backlinks panel shows the raw research behind it and every other note that references it.
+
+Several articles started as notes that grew into something publishable. In that case the article goes to `Articles/blog/`, the original notes stay in `Notes/`, and `Internal refs` links back to them.
 
 A wiki link in the article body behaves differently: it survives import, converted into a regular web link to the target's blog page. So body links must point to other published articles, while `Internal refs` can point anywhere in the vault.
-
-### From note to article
-
-Several articles started as vault notes that grew into something publishable. I take notes during development sessions, some accumulate enough substance, and the publishable version moves to `Articles/blog/` with a TLDR, proper structure, and polished prose. The original notes stay in `Notes/`, and the new article links back to them through `Internal refs`. The article is the curated version; the notes are the raw material.
 
 ## Frontmatter as schema
 
@@ -98,7 +99,7 @@ rss-feeds:
 
 | Field | In the vault | On the website |
 |-------|--------------|----------------|
-| `tags` | Obsidian search, filtering | Tag filter on the home page |
+| `tags` | Obsidian search, filtering | Topic and project filters on the home page |
 | `date` | Chronological context | Sort order, display date |
 | `repos` | Quick reference to related code | GitHub links on the article page |
 | `rss-feeds` | Publication metadata only | Which RSS feeds include the post |
@@ -109,12 +110,29 @@ Tags follow a taxonomy documented in the vault's `CLAUDE.md` (languages, platfor
 
 ## TLDR extraction
 
-Every article opens with a `## TLDR` section, one to three sentences summarizing it. The build extracts that section and reuses it in two places:
+Every article opens with a `## TLDR` section, one to three sentences summarizing it. The build extracts that section and reuses it in three places:
 
 - the **vignettes** on the home page, the preview shown under each post title
 - the description of each item in the RSS feeds
+- the description in the link preview, when someone shares the article's URL
 
-The extraction is a single regex: everything between the `## TLDR` heading and the next `##` becomes the post summary; the rest becomes the body. I write the summary once, in the article itself, and the build fans it out. No CMS field, no database column, no separate description file. The article is self-contained: frontmatter for structured data, TLDR for the summary, body for the content.
+The extraction is a [single regex](https://github.com/skydread1/me/blob/main/src/loicb/me/build/md.clj): everything between the `## TLDR` heading and the next `##` becomes the post summary; the rest becomes the body. I write the summary once, in the article itself, and the build reuses it. The article is self-contained: frontmatter for structured data, TLDR for the summary, body for the content.
+
+## Projects and pages
+
+The rest of the site's text comes from two more directories next to `blog/`. The same convention applies: the filename is the name, and its slug is the address.
+
+| Directory | One file is | The filename gives | The body is |
+|---|---|---|---|
+| `Articles/projects/` | a project | the project's name, and its slug is the project tag: `Lasagna Pattern.md` is the `lasagna-pattern` tag | the description of the project |
+| `Articles/pages/` | a page linked from the site header | the page's title, and its slug is the route: `Open Source.md` is `/open-source` | the page |
+
+A **project** is a tag with a description. An article joins a project by carrying its tag. When a reader selects that tag on the home page, the site shows the description above the project's articles. A project file with `repos` in its frontmatter shows as open source, with links to its repositories, and a file without it shows as closed source. So a new project on the site is one new file in the vault, with no change to the site's code.
+
+A **page** needs no frontmatter. Two optional fields change how it renders:
+
+- `layout: cards` shows each list item as a card. The Open Source page uses it for its repositories.
+- `generated-by`, with `generated-from` and `date`, marks a page that Claude wrote. The site prints them as a credit line, and the text appears word by word, like a chat reply. I review such a page before I publish it.
 
 ## Mermaid as the diagram format
 
@@ -126,45 +144,34 @@ For a long time my article diagrams were PNG exports from a drawing tool. That i
 - **the website** renders it with a self-hosted mermaid v11, loaded lazily only on pages that contain a diagram, and re-rendered live when the reader toggles light and dark mode
 - **Notion** renders it too, which matters for the work content I publish there
 
-The one rule the vault enforces is theme safety, no hardcoded colors, because the same source must stay legible on both light and dark backgrounds.
+The one rule I follow is theme safety, no hardcoded colors, because the same source must stay legible on both light and dark backgrounds.
 
 ## From vault to page
 
-The diagram below shows the full path from vault to rendered page (and it is itself a mermaid block that went through this exact pipeline):
+The diagram below shows the full path from vault to rendered page:
 
 ```mermaid
 flowchart TD
-    vault["Vault<br/>Articles/blog/*.md"] -->|"bb import-notes"| content["content/blog/<br/>normalized markdown"]
-    content -->|"posts-data macro<br/>compile time"| bundle["JS bundle<br/>markdown + metadata"]
+    vault["Vault<br/>Articles/blog, projects, pages"] -->|"bb import-notes"| content["content/<br/>normalized markdown"]
+    content -->|"content-data macro<br/>compile time"| bundle["JS bundle<br/>markdown + metadata"]
     bundle -->|"marked + highlight.js<br/>+ mermaid, runtime"| page["Rendered page"]
 ```
 
 The pipeline has two distinct steps:
 
-1. **Import.** A [Babashka](https://babashka.org/) task, `bb import-notes <articles-dir>`, copies articles and media from the vault into the site repo and normalizes the Obsidian flavor away: it strips `Internal refs`, converts `[[wiki links]]` to web links, and rewrites `/assets/media/` paths to the site's asset paths. The normalization skips code blocks, so a Clojure destructuring form like `[[a b]]` in a snippet does not turn into a link.
+1. **Import.** A [Babashka](https://babashka.org/) task, `bb import-notes <articles-dir>`, copies articles, projects, pages and media from the vault into the site repo and converts the Obsidian syntax to standard markdown: it strips `Internal refs`, converts `[[wiki links]]` to web links, and rewrites `../media/` paths to the site's asset paths. The conversion skips code blocks, so a Clojure destructuring form like `[[a b]]` in a snippet does not turn into a link.
 
-2. **Build.** At compile time, a Clojure macro reads every markdown file, parses the frontmatter, extracts the TLDR, validates against the Malli schema, and embeds the raw markdown in the JS bundle. Rendering happens at runtime in the browser with [marked](https://github.com/markedjs/marked) and [highlight.js](https://highlightjs.org/), plus mermaid for diagram blocks.
+2. **Build.** At compile time, a Clojure macro reads every markdown file, parses the frontmatter, extracts the TLDR, validates each article against the Malli schema, and embeds the raw markdown in the JS bundle. Rendering happens at runtime in the browser with [marked](https://github.com/markedjs/marked) and [highlight.js](https://highlightjs.org/), plus mermaid for diagram blocks.
 
 This separation means:
 
 - authoring happens entirely in Obsidian (or through Claude Code)
 - the website has no CMS, no database, no API: it is a static SPA with all content embedded at compile time
 - content and presentation are decoupled, so I can redesign the site without touching an article
-- the vault is portable: if I switched to Hugo or Astro tomorrow, the markdown would work unchanged
+- the site is replaceable: the import output is standard markdown with YAML frontmatter, which generators like Hugo or Astro also read
 
 **Markdown is the contract.** The vault owns the content; the site owns the rendering.
 
-## The portfolio site
+The site itself is a ClojureScript SPA built with [Replicant](https://github.com/cjohansen/replicant) and [shadow-cljs](https://github.com/thheller/shadow-cljs), hosted on Netlify. `bb dist` produces a static `dist/` directory ready for hosting: the release JS bundle, the RSS feeds, the media assets, and one `index.html` per route. Each HTML file is the same SPA shell with its own title and description, so a shared link previews with the article's title and TLDR.
 
-The site itself is a ClojureScript SPA built with [Replicant](https://github.com/cjohansen/replicant) and [shadow-cljs](https://github.com/thheller/shadow-cljs), hosted on Netlify, and open source: [github.com/skydread1/me](https://github.com/skydread1/me). `bb dist` produces a static `dist/` directory ready for hosting: the release JS bundle, the RSS feeds, and the media assets. Nothing runs server-side.
-
-## Conclusion
-
-- One vault, two purposes: working notes and published articles side by side, connected through wiki links
-- `Internal refs` preserve the research trail in the vault and are stripped at import
-- Frontmatter is the schema: tags, date, repos, and RSS membership, validated by Malli at compile time
-- The TLDR is written once and reused for home page vignettes and RSS descriptions
-- Diagrams are text: mermaid blocks version with the article and render in Obsidian, on the site, and in Notion
-- Markdown is the contract: the website is a renderer, not a CMS
-
-Publishing an article now takes three steps: write it in the vault, run `bb import-notes`, push. Netlify does the rest.
+Once an article is written, publishing it takes two commands: `bb import-notes` copies it into the site repo, and `bb tag` tags a release once the import is committed. The tag starts a [GitHub Actions workflow](https://github.com/skydread1/me/blob/main/.github/workflows/deploy.yml) that builds the site and deploys it to Netlify.

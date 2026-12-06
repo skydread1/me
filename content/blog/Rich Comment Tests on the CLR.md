@@ -16,7 +16,7 @@ rss-feeds:
 ---
 ## TLDR
 
-Rich Comment Tests keep a function's examples and its tests in the same `(comment ...)` block, but the library is JVM-only, so a cross-platform library loses those assertions on the CLR. [rct-clr](https://github.com/flybot-sg/rct-clr) extracts them on the JVM and writes a plain `.cljc` test file the CLR runs. Nine of our libraries use it. Getting there meant settling what a `;=>` expectation means, a breaking change measured across 4532 assertions and now merged upstream.
+Rich Comment Tests keep a function's examples and its tests in the same `(comment ...)` block, but the library is JVM-only, so a cross-platform library loses those assertions on the CLR. [rct-clr](https://github.com/flybot-sg/rct-clr) extracts them on the JVM and writes a plain `.cljc` test file the CLR runs, and nine of our libraries use it. Getting there meant settling what a `;=>` expectation means, a breaking change that is now merged in the fork of RCT we use.
 
 ## The problem: half the suite does not cross over
 
@@ -34,22 +34,20 @@ Our Clojure libraries run on two platforms, the JVM and the CLR, and CI runs the
   )
 ```
 
-The problem is how it gets there. RCT reads your source with [rewrite-clj](https://github.com/clj-commons/rewrite-clj) and walks your namespaces with [tools.namespace](https://github.com/clojure/tools.namespace). Nobody has ported rewrite-clj to the CLR. David Miller ported tools.namespace, and MAGIC still cannot load it.
+The problem is how it gets there. RCT reads your source with [rewrite-clj](https://github.com/clj-commons/rewrite-clj) and walks your namespaces with [tools.namespace](https://github.com/clojure/tools.namespace), and those two dependencies are what keeps it on the JVM.
 
-I use [Robert Luo's fork](https://github.com/robertluo/rich-comment-tests) rather than Downey's original. It adds a `throws=>>` operator for expected exceptions, swaps the argument order of `=>` to match the `(is (= expected actual))` reading, resolves namespaced keywords correctly, and makes the standalone runner exit 1 when a test fails.
-
-The fork keeps the original `com.mjdowney` namespace, so the coordinate is the only thing telling the two apart. Pin the fork, not the original. The fork also decides what `;=>` means. That choice needed work of its own, and it has a section below.
+We use [Robert Luo's fork](https://github.com/robertluo/rich-comment-tests) of RCT, not Matthew Downey's original. A section below covers what the fork changes.
 
 ## Generate the tests, do not port the runner
 
-The naive route is to port RCT, which means dealing with the two libraries it stands on. The cost does not sit where it looks.
+The naive route is to port RCT, which means porting the two libraries it depends on.
 
-- **tools.namespace** finds the namespaces. David Miller ported it as `clr.tools.namespace`, and ClojureCLR runs it today. `cljr -X:test` drives a test runner that depends on it. MAGIC is the one that cannot load it, and the break sits one level lower. `clr.tools.reader` imports `clojure.lang.Reflector`, and MAGIC's runtime drops that class on purpose: resolving calls at run time is what IL2CPP forbids, and removing it is why MAGIC exists.
-- **rewrite-clj** reads the source, and nobody has ported it. It targets Clojure and ClojureScript only: 112 `:clj` reader branches, 93 `:cljs`, not one `:cljr`, and just 63 conditionals with a `:default`. On the CLR the branches without one read as nothing at all, so the code disappears instead of failing. `z/of-file` sits behind one of them, so the call RCT opens a source file with is not even defined there.
+- **tools.namespace** finds the namespaces. David Miller ported it as `clr.tools.namespace`, and ClojureCLR runs it today: the test runner behind `cljr -X:test` depends on it. MAGIC cannot load it, because its dependency `clr.tools.reader` needs `clojure.lang.Reflector`, a class that MAGIC's runtime drops in order to compile every call ahead of time for Unity ([details](https://github.com/flybot-sg/magic/blob/main/docs/porting-libraries-to-magic.md)).
+- **rewrite-clj** reads the source, and nobody has ported it. It targets Clojure and ClojureScript only: its reader conditionals have `:clj` and `:cljs` branches, not one `:cljr`, and many have no `:default`. On the CLR the branches without one read as nothing at all, so the code disappears instead of failing. `z/of-file` sits behind one of them, so the call RCT opens a source file with is not even defined there.
 
-So the port is possible, and it costs a permanent fork of an 8000-line library that still ships releases. On MAGIC it costs that fork plus a second one, over a library Miller maintains. All of it to arrive at assertions `clojure.test` can already express.
+So the port is possible, and it costs a permanent fork of a large library that still ships releases. On MAGIC it costs that fork plus a second one, over a library David Miller maintains. All of it to arrive at assertions `clojure.test` can already express.
 
-My colleague [Parth](https://github.com/parth-io) called it: the CLR never needs RCT at all. Extract on the JVM, emit a plain test file, let the CLR run that. He wrote the first version, and it became [rct-clr](https://github.com/flybot-sg/rct-clr).
+My colleague [Parth](https://github.com/parth-io) had the idea that solved it: the CLR never needs RCT at all. Extract on the JVM, emit a plain test file, let the CLR run that. He wrote the first version, and it became [rct-clr](https://github.com/flybot-sg/rct-clr).
 
 That makes a third way to run the same blocks. On the JVM you either call RCT's runner directly, or wrap it in a `deftest` so [Kaocha](https://github.com/lambdaisland/kaocha) or the [Cognitect runner](https://github.com/cognitect-labs/test-runner) drives it as part of the normal suite. The diagram below adds the CLR path to those two:
 
@@ -77,11 +75,13 @@ The generator scans your source directories, loads each namespace, finds every `
 
 ```bash
 clojure -M:dev -m rct-clr.gen \
-  -o test/my_project/rct_generated_test.cljc \
+  -o test-clr/my_project/rct_generated_test.cljc \
   -n my-project.rct-generated-test
 ```
 
-That file depends on `clojure.test` and [matcho](https://github.com/healthsamurai/matcho) and nothing else, which is why it runs anywhere. The `(comment ...)` blocks stay the single source of truth, and the CLR runs the same assertions as the JVM.
+Write the file to a CLR-only directory such as `test-clr/`, not to `test/`. A ClojureScript build that discovers tests in `test/` would load it, and ClojureScript rejects matcho's `ns` form.
+
+That file depends on `clojure.test` and [matcho](https://github.com/healthsamurai/matcho) and nothing else, which is why both CLR compilers can run it. The `(comment ...)` blocks stay the single source of truth, and the CLR runs the same assertions as the JVM.
 
 Three platform details come with that.
 
@@ -91,7 +91,11 @@ Three platform details come with that.
 
 ## Settling what `;=>` means
 
-I preferred the fork's philosophy here: the expression after `;=>` is **code** to evaluate, not **data** to compare literally the way upstream does. It matches how you would write the same assertion by hand, in a `deftest` run under Kaocha, and it reads more naturally to me. The problem was the fallback. The fork evaluated the expectation, then caught the throw and compared the raw datum instead, trying to satisfy both readings at once, and that is where the bugs I hit while building `rct-clr` came from.
+Robert's fork adds a `throws=>>` operator for expected exceptions, swaps the argument order of `=>` to match the `(is (= expected actual))` reading, resolves namespaced keywords correctly, and makes the standalone runner exit 1 when a test fails. It keeps the original `com.mjdowney` namespace, so the coordinate is the only thing telling the two apart. Pin the fork, not the original.
+
+The fork also decides what `;=>` means. In Matthew Downey's original, which I call upstream below, the expression after `;=>` is **data**, compared literally. In the fork it is **code** to evaluate. I prefer the fork's reading: it matches how you would write the same assertion by hand in a `deftest`.
+
+The problem was a fallback. The fork evaluated the expectation, and when the evaluation threw, it caught the exception and compared the raw datum instead. Robert had marked that catch as a workaround in the code, and it is where the bugs I hit while building rct-clr came from.
 
 Consider two expectations of the same shape:
 
@@ -100,11 +104,9 @@ Consider two expectations of the same shape:
 (list :a 1) ;=> (:a 1)
 ```
 
-Upstream compares the expectation as **data**. Robert's fork instead evaluated it as **code**, with a `catch` that **fell back to the datum when the eval threw**.
+`(:a)` throws on arity, so it stays data and the first line passes. `(:a 1)` is a valid keyword lookup returning `nil`, so it becomes code and the second line fails. Same shape, opposite results, and nothing in the source tells you which one you are getting.
 
-That is the part that causes issues. `(:a)` throws on arity, so it stays data and the first line passes. `(:a 1)` is a valid keyword lookup returning `nil`, so it becomes code and the second line fails. Same shape, opposite results, and nothing in the source tells you which one you are getting. A silent fallback deciding your semantics by whether an exception happened to fire is not a design, it is an accident.
-
-I opened [#11](https://github.com/robertluo/rich-comment-tests/issues/11) on that and sent [the PR](https://github.com/robertluo/rich-comment-tests/pull/13) Robert merged. The fix is the simple half of the choice: **`;=>` always evaluates**, and the quote is how you ask for data.
+I opened [#11](https://github.com/robertluo/rich-comment-tests/issues/11) on that and sent [the PR](https://github.com/robertluo/rich-comment-tests/pull/13) that Robert merged. The fix is the simpler of the two options: **`;=>` always evaluates**, and the quote is how you ask for data.
 
 ```clojure
 (list :a)   ;=> '(:a)
@@ -119,22 +121,21 @@ Two things came along with the change. The expectation now evaluates **after** t
 
 It shipped in [v1.1.82](https://github.com/robertluo/rich-comment-tests/releases/tag/v1.1.82).
 
-This is a breaking change. A consumer writing an unquoted list as an expected result has to swap the parentheses for brackets, or quote the list, to get the suite green again. That is a small price for an expectation that means one thing.
+This is a breaking change. A consumer who wrote an unquoted list as an expected result has to swap the parentheses for brackets, or quote the list, to get the suite green again.
 
-### Measuring the break before asking for it
+### Why I think the break is worth it
 
-An argument was not enough for that. I scanned every `^:rct/test` block in my workspaces with RCT's own parser rather than a regex, which counts what RCT actually runs, multiline expectations included: 4752 files, 4532 `=>` assertions.
+In my opinion the old `;=>` was misleading: the same expectation was code or data depending on whether an exception fired, and the catch hid real mistakes. An expectation should mean one thing. The table below shows what changes:
 
-| expectation | count | under the change |
+| `;=>` expectation | before v1.1.82 | from v1.1.82 |
 | --- | --- | --- |
-| seq with a callable head, `(assoc state :a 1)` | 209 | works, and only works because the expectation evaluates |
-| bare symbol naming a def, `;=> pass-bid` | 14 | works |
-| seq that throws, `(nil 4 3 2 1)` | 20 | errors, one edit each |
-| everything else | the rest | unchanged |
+| `[0 1 2]`, `{:a 1}`, `"text"` | compared as written | unchanged |
+| `(inc 1)` | evaluates to `2` | unchanged |
+| `(no-such-fn 1 2)` | error hidden, compared as a list | error at its own line |
+| `(nil 4 3 2 1)` | passes as data | error: write `[nil 4 3 2 1]` or quote it |
+| `a`, with no var named `a` | passes as the symbol | error: write `'a` |
 
-0.44% of the corpus needs an edit, and a quote or a pair of brackets fixes each one. A revert to upstream's data semantics would have broken 223 assertions in the same corpus, ten times as many. That count is what the issue led with.
-
-The scan also killed my own first design. I wanted a fourth arrow, `data=>`, for an expectation that is never evaluated, because changing one operator migrates a whole block with no edit to the expressions. Then the numbers came in: 20 sites out of 4532 would ever use it, against the cost of a fourth arrow in the README, in every editor plugin, and in rct-clr's generator. Three arrows, and `'` for data.
+So only an expectation that cannot be evaluated needs an edit, and the error gives its file and line. I think that breaks few tests in practice. In my own repositories, 20 expectations needed an edit, and 223 others pass only because the expectation is evaluated. That is one code base, so take it as a stress test and not as a prediction for yours.
 
 ## The one dependency that had to cross over
 
@@ -144,7 +145,7 @@ A `;=>>` expectation is a matcho pattern rather than an equality check, so the g
 ;; source
 (api-response {:users []}) ;=>> {:status 200 :body {:users []}}
 
-;; generated
+;; generated (simplified)
 (matcho.core/assert {:status 200, :body {:users []}} (api-response {:users []}))
 ```
 
@@ -164,15 +165,22 @@ The port is [an issue](https://github.com/HealthSamurai/matcho/issues/10) and [a
 
 ## Nine libraries, one generated file each
 
-Nine of the libraries we run through our MAGIC conformance sweep depend on it, and their generated suites are part of the same CI that checks whether those libraries still compile. Three of them run over 700 CLR assertions each that exist only as comment blocks in the source, the largest 1638.
+Nine of the libraries we run through our MAGIC conformance sweep use rct-clr, and their generated suites are part of the same CI that checks whether those libraries still compile. In several of them, hundreds of CLR assertions exist only as comment blocks in the source.
 
-That sweep is the subject of [its own write-up](https://www.loicb.dev/blog/magic-compiler-tested-against-33-real-libraries), and it is how rct-clr dropped its own fallback once v1.1.82 shipped: regenerate every consumer, run the CLR suites, compare the assertion counts against the JVM run. Seven of the nine need no source change at all. The other two hold thirteen sites between them, each a data seq written with parentheses, and parentheses to brackets fixes every one.
+That sweep is the subject of [its own write-up](https://www.loicb.dev/blog/magic-compiler-tested-against-33-real-libraries), and it is how rct-clr dropped its own fallback once v1.1.82 shipped: regenerate every consumer, run the CLR suites, compare the assertion counts against the JVM run. Seven of the nine need no source change at all. The other two hold a few sites, each a data seq written with parentheses, and parentheses to brackets fixes every one.
 
-The rerun found a second thing. One expectation that fails to compile used to throw out of its block and skip every assertion after it, which on the two largest consumers was hiding 64 assertions that never ran. The generated file now wraps each form in a catch that reports against its own line and runs the next one.
+The rerun found a second thing. One expectation that fails to compile used to throw out of its block and skip every assertion after it, which on the two largest consumers was hiding assertions that never ran. The generated file now wraps each form in a catch that reports against its own line and runs the next one.
 
 ## One block, two platforms
 
-On the consumer side, a Babashka task regenerates the file before the CLR tests run. Today the CLR side means two compilers, so there are two of those tasks, `nos test` and `cljr -X:test`. `nos` is [Nostrand](https://github.com/flybot-sg/magic/blob/main/docs/nos-cli.md), the CLI that hosts [MAGIC](https://github.com/flybot-sg/magic), and `cljr` is [David Miller's ClojureCLR CLI](https://github.com/clojure/clr.core.cli). Both read a [`deps-clr.edn`](https://github.com/flybot-sg/magic/blob/main/docs/clr-dependency-files.md) in place of `deps.edn`, so the CLR coordinates for matcho and the test runner live in one file the JVM ignores, and `magic.edn` carries what `nos` needs on top. Our CI image [ci-clj-clr](https://github.com/flybot-sg/ci-clj-clr) carries every toolchain, so one pipeline runs the same assertions everywhere. None of that reaches the generated file, which only ever sees `clojure.test` and matcho. The [README](https://github.com/flybot-sg/rct-clr#using-it-for-your-repository) has the exact files.
+On the consumer side, a Babashka task regenerates the file before the CLR tests run. Today the CLR side means two compilers, so there are two of those tasks:
+
+- `nos test` runs the tests on [MAGIC](https://github.com/flybot-sg/magic). `nos` is [Nostrand](https://github.com/flybot-sg/magic/blob/main/docs/nos-cli.md), MAGIC's command-line tool.
+- `cljr -X:test` runs them on ClojureCLR. `cljr` is [David Miller's ClojureCLR CLI](https://github.com/clojure/clr.core.cli).
+
+Both read a [`deps-clr.edn`](https://github.com/flybot-sg/magic/blob/main/docs/clr-dependency-files.md) in place of `deps.edn`, so the CLR coordinates for matcho and the test runner live in one file the JVM ignores, and `magic.edn` carries what `nos` needs on top. None of that reaches the generated file, which only requires `clojure.test` and matcho.
+
+Our CI image [ci-clj-clr](https://github.com/flybot-sg/ci-clj-clr) carries every toolchain, so one pipeline runs the same assertions on the JVM and on both CLR compilers. The [README](https://github.com/flybot-sg/rct-clr#using-it-for-your-repository) has the exact files.
 
 rct-clr is on Clojars as [`sg.flybot/rct-clr`](https://clojars.org/sg.flybot/rct-clr).
 

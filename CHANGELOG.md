@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Four MAGIC articles.
 - A TLDR page and an Open Source page, linked from the header.
 - Project descriptions above a project's articles, with its repos or a closed source label.
 - Link previews with the article title, summary and logo.
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Refreshed six articles.
 - A new home page intro. The highlights link to their tag.
 - The topic filter shows the 5 most used topics, and a More button shows the rest.
 - One project tag at a time, shown with the project name.
