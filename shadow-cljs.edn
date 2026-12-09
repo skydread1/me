@@ -1,5 +1,6 @@
 {:deps true
  :deps-aliases [:cljs]
+ :npm-deps {:install false}
  :dev-http {3000 "resources/public"}
  :nrepl {:port 0}
  :builds
