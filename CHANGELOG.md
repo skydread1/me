@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-09
+
 ### Changed
 
 - Evolution of the MAGIC Compiler, rewritten by hand to read better. Making Magic stable is now its last section. Its old page links there.
