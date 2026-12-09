@@ -19,7 +19,7 @@ Flybot uses Unity for card game frontends and Clojure for backend logic. To shar
 
 ## Update (2026)
 
-> *This is the 2021 account of the original collaboration with Ramsey. The toolchain has changed a lot since: the six repos are now one [monorepo](https://github.com/flybot-sg/magic), and `project.edn` and NuGet packaging are gone. I pick the story up in [Making Magic stable](https://www.loicb.dev/blog/making-magic-stable). I am keeping this post as the record of where it started.*
+> *This is the 2021 account of the original collaboration with Ramsey. The toolchain has changed a lot since: the six repos are now one [monorepo](https://github.com/flybot-sg/magic), and `project.edn` and NuGet packaging are gone. I pick the story up in [Evolution of the MAGIC Compiler](https://www.loicb.dev/blog/evolution-of-the-magic-compiler). I am keeping this post as the record of where it started.*
 
 ## Context
 
@@ -68,7 +68,7 @@ nos dotnet/run-tests    # run all tests on the CLR
 nos dotnet/nuget-push   # pack and push to GitHub/GitLab registry
 ```
 
-The NuGet workflow was used initially to package compiled DLLs for consumption in Unity via `nuget restore`. The team later moved away from it, first to git submodules compiled from source, and eventually to the UPM package and `deps.edn` workflow described in [Making Magic stable](https://www.loicb.dev/blog/making-magic-stable). The core idea held throughout: compile with `nos dotnet/build`, verify on the CLR with `nos dotnet/run-tests`.
+The NuGet workflow was used initially to package compiled DLLs for consumption in Unity via `nuget restore`. The team later moved away from it, first to git submodules compiled from source, and eventually to the UPM package and `deps.edn` workflow described in [Evolution of the MAGIC Compiler](https://www.loicb.dev/blog/evolution-of-the-magic-compiler). The core idea held throughout: compile with `nos dotnet/build`, verify on the CLR with `nos dotnet/run-tests`.
 
 ### GitHub Action for bootstrapping
 

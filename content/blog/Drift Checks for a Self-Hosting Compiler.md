@@ -19,7 +19,7 @@ rss-feeds:
 
 ## Why the compiler commits its own output
 
-[MAGIC](https://github.com/flybot-sg/magic) is a compiler that turns Clojure source into `.dll` files (a `.dll` is the .NET unit of compiled code), so Clojure can run in Unity, even on iOS. [Making Magic stable](https://www.loicb.dev/blog/making-magic-stable) has more info about the project.
+[MAGIC](https://github.com/flybot-sg/magic) is a compiler that turns Clojure source into `.dll` files (a `.dll` is the .NET unit of compiled code), so Clojure can run in Unity, even on iOS. [Evolution of the MAGIC Compiler](https://www.loicb.dev/blog/evolution-of-the-magic-compiler) has more info about the project.
 
 Most projects rebuild their binaries on every build, so the binaries always match the source. A self-hosting compiler cannot start from nothing, because it is built by its own previous version. MAGIC **compiles itself**, and it commits that previous version to git: its `.clj.dll`s are committed, then reused to build the next version (the C# parts rebuild like any project). Rebuilding the compiler with itself and committing the result is called **bootstrapping**.
 

@@ -25,7 +25,7 @@ Our client depends on more than 30 Clojure libraries that must compile to the CL
 
 Our client's game logic is a set of Clojure libraries. They run on a JVM server, and inside a game built with [Unity](https://unity.com/), a game engine that runs .NET code. So the same libraries must compile to .NET, and they do it on two compilers: [MAGIC](https://github.com/flybot-sg/magic) for the game that ships, and [ClojureCLR](https://github.com/clojure/clojure-clr), David Miller's port of Clojure to .NET, in the Unity Editor. The next section explains why there are two.
 
-Those libraries had all been partly ported to the CLR in the past, with a lot of workarounds for compiler bugs. While [making MAGIC stable](https://www.loicb.dev/blog/making-magic-stable), I removed each workaround, reproduced the bug behind it, and fixed its root cause in MAGIC.
+Those libraries had all been partly ported to the CLR in the past, with a lot of workarounds for compiler bugs. While [making MAGIC stable](https://www.loicb.dev/blog/evolution-of-the-magic-compiler), I removed each workaround, reproduced the bug behind it, and fixed its root cause in MAGIC.
 
 Each of those fixes could break a library that already worked. So I kept a list of the ported libraries, with one command to build and test all of them after a fix. **Conformance** is what that command checks: a library builds and passes its own tests on a CLR compiler, as it does on the JVM.
 
@@ -148,7 +148,7 @@ ClojureCLR sorted with .NET's `Array.Sort`, which is not a stable sort. No error
 
 ## What it does not cover
 
-The list does not cover IL2CPP, Unity's ahead-of-time compiler, which an iOS build has to go through. Of course this concerns only MAGIC, but it is extremely relevant, to be sure it will work when we ship in Unity. A run builds and tests each library on Mono and .NET, not under IL2CPP. Only a real player build can tell me whether a library passes there, and that needs a machine with Unity installed. A separate [IL2CPP smoke project](https://github.com/flybot-sg/magic/tree/main/unity-examples/magic-unity-smoke) covers that gap. It does not build the libraries. It carries the smallest form of every IL2CPP bug we have hit, and I run it by hand after any fix that could behave differently under IL2CPP. [Making MAGIC stable](https://www.loicb.dev/blog/making-magic-stable) describes it.
+The list does not cover IL2CPP, Unity's ahead-of-time compiler, which an iOS build has to go through. Of course this concerns only MAGIC, but it is extremely relevant, to be sure it will work when we ship in Unity. A run builds and tests each library on Mono and .NET, not under IL2CPP. Only a real player build can tell me whether a library passes there, and that needs a machine with Unity installed. A separate [IL2CPP smoke project](https://github.com/flybot-sg/magic/tree/main/unity-examples/magic-unity-smoke) covers that gap. It does not build the libraries. It carries the smallest form of every IL2CPP bug we have hit, and I run it by hand after any fix that could behave differently under IL2CPP. [Evolution of the MAGIC Compiler](https://www.loicb.dev/blog/evolution-of-the-magic-compiler) describes it.
 
 ## Where it stands
 
