@@ -108,10 +108,14 @@ rss-feeds:
   - all
 repos:
   - [repo-name, "https://github.com/..."]
+aliases:
+  - Old Article Title
 ---
 ```
 
 The filename becomes the post title and URL slug (e.g. `Getting Started with Replicant.md` becomes `/blog/getting-started-with-replicant`).
+
+`aliases` lists the titles of the articles this post replaces. Delete the old files. Each old URL then redirects to this post with a 301.
 
 ## Testing
 
@@ -133,6 +137,7 @@ Produces a `dist/` directory with all static files:
 - One `index.html` per route (home, each page, each post) with a cache-busted JS reference and the page's title, description and Open Graph tags
 - Optimized JS bundle (`:advanced` compilation)
 - CSS, media assets, RSS feeds
+- `_redirects`: a 301 from each post alias to its post
 
 ### Deploy pipeline
 
@@ -161,6 +166,7 @@ src/loicb/me/
 ├── build/
 │   ├── md.clj                Content loader, content-data macro, Malli schemas
 │   ├── html.clj              Per-route HTML pages for dist/
+│   ├── redirects.clj         Netlify _redirects from post aliases
 │   ├── rss.clj               RSS feed generator
 │   └── import.clj            Obsidian markdown normalization
 └── ui/

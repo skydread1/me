@@ -37,6 +37,7 @@
    [:reading-minutes :int]
    [:tags {:optional true} [:vector :string]]
    [:rss-feeds {:optional true} [:vector :string]]
+   [:aliases {:optional true} [:vector :string]]
    [:repos {:optional true} repos-schema]])
 
 (def project-schema
@@ -166,8 +167,7 @@
      (let [nk (keyword (name k))]
        (case nk
          :date      (assoc acc nk (if (inst? v) (inst->date-string v) (str v)))
-         :tags      (assoc acc nk (->vector v))
-         :rss-feeds (assoc acc nk (->vector v))
+         (:tags :rss-feeds :aliases) (assoc acc nk (->vector v))
          :repos     (assoc acc nk (mapv ->vector v))
          (assoc acc nk v))))
    {}

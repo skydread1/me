@@ -91,6 +91,7 @@
            (fs/delete-tree dist-dir)
            (fs/create-dirs dist-dir)
            (clojure "-X:build" "pages" ":out-dir" (pr-str dist-dir))
+           (clojure "-X:build" "redirects" ":out-dir" (pr-str dist-dir))
            (doseq [[src dest] [["resources/public/css" "/css"]
                                ["resources/public/js" "/js"]
                                ["resources/public/assets" "/assets"]

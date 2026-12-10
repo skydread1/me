@@ -51,4 +51,6 @@ Because content is embedded at compile time, changing markdown does not hot-relo
 
 `bb dist` writes one `index.html` per route (home, each page, each post) from `resources/index-template.html` via `build/html.clj`, each with that page's title, description and Open Graph tags. Netlify serves an existing file before the SPA fallback in `netlify.toml`, so link previews show the right page, and the app routes from the URL as usual.
 
+`bb dist` also writes `_redirects` via `build/redirects.clj`: a 301 from each old article URL in a post's `aliases` frontmatter to that post. Netlify reads `_redirects` before `netlify.toml`, so the 301 runs before the SPA fallback.
+
 `bb import-notes` copies `blog/`, `projects/`, `pages/` and `media/` to `content/`, normalizes markdown (strips internal refs, converts `[[wiki links]]` to web links, rewrites `../media/` paths to `/assets/media/`), then runs `copy-assets` so imported media is published to `resources/public/assets/media/` and renders in dev.
