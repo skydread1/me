@@ -16,6 +16,8 @@ repos:
 rss-feeds:
   - all
   - clojure
+aliases:
+  - Making Magic stable
 ---
 ## TLDR
 

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Links to Making Magic stable open Evolution of the MAGIC Compiler.
+- Drift Checks for a Self-Hosting Compiler, rewritten by hand to read better.
+
 ## [0.9.1] - 2026-12-09
 
 ### Changed

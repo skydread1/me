@@ -15,86 +15,131 @@ rss-feeds:
 ---
 ## TLDR
 
-[MAGIC](https://github.com/flybot-sg/magic) is a compiler that turns Clojure into .NET, and because it compiles itself, it commits its own compiled DLLs into the repo. Once I made the compilation deterministic, the drift check became a byte diff of those DLLs against a fresh rebuild. It also means `git status` shows exactly which DLLs a change affects.
+[MAGIC](https://github.com/flybot-sg/magic) is a self-hosted Clojure-to-CLR compiler, so its repo commits the DLLs of the compiler and of the standard library next to their sources. Every rebuild used to change every DLL, so I could not tell which ones a change impacted, and a hash change in MAGIC's runtime silently broke 17 of them. Once I made the compilation deterministic, CI could compare every committed DLL byte for byte with a fresh rebuild, and `git status` now shows exactly which DLLs a change impacted.
 
-## Why the compiler commits its own output
+## Why MAGIC commits its own DLLs
 
-[MAGIC](https://github.com/flybot-sg/magic) is a compiler that turns Clojure source into `.dll` files (a `.dll` is the .NET unit of compiled code), so Clojure can run in Unity, even on iOS. [Evolution of the MAGIC Compiler](https://www.loicb.dev/blog/evolution-of-the-magic-compiler) has more info about the project.
+[MAGIC](https://github.com/flybot-sg/magic) is a Clojure-to-CLR compiler written in Clojure by [Ramsey Nasser](https://nas.sr/about/). At [Flybot](https://www.flybot.sg), we use it to run Clojure in Unity games, including on mobile and consoles. For the progress on MAGIC throughout the years you can check [Evolution of the MAGIC Compiler](https://www.loicb.dev/blog/evolution-of-the-magic-compiler).
 
-Most projects rebuild their binaries on every build, so the binaries always match the source. A self-hosting compiler cannot start from nothing, because it is built by its own previous version. MAGIC **compiles itself**, and it commits that previous version to git: its `.clj.dll`s are committed, then reused to build the next version (the C# parts rebuild like any project). Rebuilding the compiler with itself and committing the result is called **bootstrapping**.
+Let's focus on the fact that MAGIC compiles itself, it is **self-hosted**. The previous version DLLs are used to compile the next version of the compiler. This is called **bootstrapping**.
 
-A committed DLL is a snapshot of everything that fed it at one moment in time. If one of those inputs changes and nobody rebuilds the DLL, the committed bytes no longer match what a fresh build would produce. That is **drift**, and it can go undetected.
+The repo also commits some other DLLs for the standard library (`clojure.core`, `clojure.spec.alpha`, `clojure.pprint`...). We need them because `nos`, MAGIC's CLI, loads them at startup, and Unity loads them in the Editor and in the players.
 
-## A drift that went through every check
+So we have 3 folders that hold committed DLLs:
+- `nostrand/references/` for `nos`, the MAGIC CLI.
+- `magic-unity/Runtime/magic/` for the runtime and stdlib DLLs that Unity games load.
+- `magic-unity/Editor/Compiler/` for the compiler in the Unity Editor.
 
-For every change that needs new DLLs, I push a pair of commits: the source change, then the bootstrap with the DLLs it affects. `git log` shows the newest first, so each bootstrap sits above its fix:
+Since we need previous DLLs to compile the next version, every time I fix something, I have to bootstrap. I do this in 2 separate commits for clarity. One commit with the source change (Clojure change for the compiler or stdlib or a C# change for the runtime) and then one commit with the new DLLs impacted by the source change.
+
+So in the repo git log, you will often see pairs like this:
 
 ```
 8ae40888 chore(bootstrap): refresh typed-passes DLL for proxy-super shadowed-this fix
 7b639c7b fix(compiler): resolve proxy-super base type from enclosing proxy
-5da7deff chore(bootstrap): refresh analyze-host-forms DLL for inherited interface property fix
-8c9a0d7e fix(compiler): resolve inherited interface properties via interface walk
 ```
 
-The problem was the second commit of each pair. The compiler was not deterministic, so after a bootstrap every DLL had different bytes, whether the change affected it or not. I had to pick by hand the ones I thought were affected. That works for a fix in one compiler namespace, but it is a guess when the change is in the C# runtime, which every DLL depends on.
+If hypothetically, I forget to commit the new DLLs, my source does not match what my DLLs would run anymore. That is **drift**. It is sneaky, because it will not show up right away; technically, the compiler still works, it just does not contain this fix. But since the source shows the fix, it causes confusion when the bug hits.
 
-In [bc629a67](https://github.com/flybot-sg/magic/commit/bc629a6702001240352f2fd808736a198ca19290) I changed `hasheq`, the function the C# runtime uses to hash Clojure values, so that strings and maps hash as they do on JVM Clojure. What I did not consider is that a compiled `case` expression stores the hash of each key in a jump table inside the DLL. The change made every committed DLL that holds such a table stale, including standard library ones whose `.clj` source had not been touched. The code compiled and the tests passed. Weeks later, every `clojure.spec.alpha` regex op threw `No matching clause` ([#40](https://github.com/flybot-sg/magic/issues/40)), and [b70ac965](https://github.com/flybot-sg/magic/commit/b70ac965de8780dbbbdaf7d15ab2ab5d8c40bc5a) refreshed the 51 DLLs my selection had missed.
+## May 2026: Claude Code picks the DLLs
 
-As I was explaining this to a colleague, he asked very casually: "why not make the compiler deterministic then?". That is how I decided to look into it.
+Now what I wanted to actually commit was not all DLLs but only the ones impacted by a source change. The problem is that the compiler was not deterministic: every rebuild produced different bytes for every DLL, whether the change touched it or not. So after a bootstrap, `git status` listed every committed DLL as modified.
 
-## What I had before determinism
+So a temporary solution was to have Claude Code pick up the DLLs that were impacted since it could go through each in no time so I could have only the relevant DLLs that changed for the fix. It was good at it. For instance, for the port of `:extend-via-metadata` ([#13](https://github.com/flybot-sg/magic/issues/13)), it refreshed `core_deftype`, `clojure.core.protocols` and `Clojure.dll` in [one commit](https://github.com/flybot-sg/magic/commit/424e0ceb25a6599816c2e104c66d62b3189a5126): three DLLs for one change, all correct.
 
-Before determinism, a byte diff was useless: every rebuild changed every DLL. I had two workarounds instead.
+But that cannot work as a long-term solution because that is not how we should use an LLM in my opinion. The LLM should make the deterministic tool, not be the tool itself.
 
-### Claude Code picked the DLLs to commit
+## Example of source-DLL mismatch
 
-Choosing which DLLs carried a real change was a judgment call, and I delegated it to Claude Code: given the source change, reason about which binaries it can reach, commit only those, and revert the rest.
+On 21 May 2026, I changed `hasheq`, the function MAGIC's runtime uses to hash Clojure values, so that strings and maps hash as they do on JVM Clojure ([bc629a67](https://github.com/flybot-sg/magic/commit/bc629a6702001240352f2fd808736a198ca19290)). If you read [Evolution of the MAGIC Compiler](https://www.loicb.dev/blog/evolution-of-the-magic-compiler), this is the end of the story of [Hong](https://github.com/hongheng)'s bug in 2022: Ramsey moved `case` to Murmur3 back then, and in 2026 I moved the record hashes to Murmur3 too and made the string hashes match JVM Clojure's.
 
-No tool could catch a wrong pick, and the hash change above shows what a wrong pick costs. It is also bad engineering practice to rely on an LLM for a check that must be deterministic. In my opinion, **an LLM should help us write the deterministic tooling, not be the tooling.**
+What happened in 2022 is that we saw our game throw "Not a valid card" in Unity, while the same code worked with `nos`. The failing code was just a `(map :id cards)`: in Unity, it returned nil for every card.
 
-### A manifest of source fingerprints
+A card was a record with four fields: `id`, `num`, `suit` and `deck-id`. When you call `(:id card)`, the record looks up the field in its `valAt` method, and MAGIC compiles that method from a `case` on the keyword. Decompiled to C#, this is the `valAt` that MAGIC generated for the card record back then:
 
-The second workaround guarded against forgetting the rebuild entirely. A committed manifest maps each DLL to a **fingerprint** of its `.clj` source, a SHA-256 hash that changes whenever the file changes:
-
-```clojure
-clojure.core {:source "magic-compiler/src/stdlib/clojure/core.clj"
-              :sha256 "33435bc12bcc893ebe91319b5cefa21aa6cfb31254b5269c4cc687feedebb1d2"}
+```csharp
+public object valAt(object _param1, object _param2)
+{
+  object o = _param1;
+  switch (Util.hash(o) & 3)
+  {
+    case 0:
+      if (o == (object) Keyword.intern((string) null, "id"))
+        return this.id;
+      break;
+    case 1:
+      if (o == (object) Keyword.intern((string) null, "num"))
+        return this.num;
+      break;
+    case 2:
+      if (o == (object) Keyword.intern((string) null, "suit"))
+        return this.suit;
+      break;
+    case 3:
+      if (o == (object) Keyword.intern((string) null, "deck-id"))
+        return this.deck-id;
+      break;
+  }
+  return RT.get(this.__extmap, _param1, _param2);
+}
 ```
 
-The task that rebuilds the DLLs rewrites the manifest in the same run, and CI hashes every source again and compares. So CI fails when a source changed and nobody ran the rebuild. The manifest is still in the repo and still checked, but it is no longer the only guard.
+Think of it as 4 lockers, numbered 0 to 3. At compile time, the compiler hashes each keyword and keeps the last 2 bits of the hash (`& 3`), which gives a number from 0 to 3. That number is the locker of the field: `:id` goes in locker 0, `:num` in locker 1, and so on. The compiler then writes these locker numbers into the DLL, as the `case 0:`, `case 1:`..., and nothing updates them until the DLL is compiled again.
 
-### What neither workaround could see
+At runtime, `(:id card)` does the same thing: it hashes `:id`, keeps the last 2 bits, opens that locker, and checks that the keyword inside really is `:id` (what you see in the `if` statements). If it is not, it looks in `__extmap` instead, the map that holds the extra keys you `assoc` on a record.
 
-Neither workaround looked at the committed bytes. The hash change went through both: no `.clj` source moved, so every fingerprint still matched. The diagram below shows the blind spot:
+But in the client's Unity, its Mono runtime was returning nil for the field lookup all the time which made no sense. So it means none of the "if" matched which means the locker number was not matching. `case` hashed the keyword with .NET's `GetHashCode`, so the hash of `:id` came from the `GetHashCode` of "id". But .NET lets the runtime decide how to hash, and each runtime ships its own algorithm in its standard library:
+
+|                       | JVM Clojure                 | `nos` (Mono)           | Unity Editor (Mono)    | IL2CPP                 |
+| --------------------- | --------------------------- | ---------------------- | ---------------------- | ---------------------- |
+| String hash algorithm | `31 * h + c`, fixed by Java | Marvin, from .NET Core | the .NET Framework one | the .NET Framework one |
+| Hash of `"id"`        | 3355                        | 1717058959             | 287061489              | 287061489              |
+| Hash of `:id`         | 1014122589                  | -910406900             | -1765298115            | -1765298115            |
+| Locker of `:id`       | same on every JVM           | 0                      | 1                      | 1                      |
+
+We did not know all this at the time. I computed these numbers for this article, with the 2022 keyword hash code, on the standard library of each runtime. IL2CPP converts the same Unity library to C++, so it hashes like the Unity Editor.
+
+JVM Clojure's `case` also hashes keywords with `hashCode`, and the hash of a keyword also comes from the hash of its name. So MAGIC copied JVM Clojure faithfully! The difference is that Java fixes how a string is hashed: `"id"` is 3355 on every JVM. .NET does not enforce anything!
+
+So the DLL compiled with `nos` had `:id` in locker 0, but Unity looked for it in locker 1:
 
 ```mermaid
-flowchart TD
-    SRC["Source .clj"] --> BIN["Compiled DLL"]
-    RT["C# runtime"] --> BIN
-    SRC -->|hashed| FP["Manifest says: in sync"]
-    RT -->|not watched| GAP["Blind spot:<br/>runtime changed, source did not"]
+flowchart LR
+    subgraph compile["Compile time, with nos on Mono"]
+        c1[":id hashes to -910406900<br/>last 2 bits: locker 0"] --> c2["the DLL says:<br/>locker 0 holds :id<br/>locker 1 holds :num<br/>locker 2 holds :suit<br/>locker 3 holds :deck-id"]
+    end
+    subgraph run["Runtime, in Unity (Editor and IL2CPP)"]
+        r1[":id hashes to -1765298115<br/>last 2 bits: locker 1"] --> r2["open locker 1:<br/>:num is not :id"]
+        r2 --> r3["look in __extmap:<br/>empty"]
+        r3 --> r4["(:id card) returns nil,<br/>so no card is valid"]
+    end
+    c2 -->|"the DLL ships<br/>in the game"| r2
 ```
 
-The only check that covers both inputs is a byte diff of the DLLs themselves, and that needs a deterministic compiler.
+Ramsey fixed it by making `case` call `Util.hasheq` instead of `Util.hash` ([7d487137](https://github.com/flybot-sg/magic/commit/7d487137b0ddb54f49e3d75aed20a04736178c4a)), and by making `Util.hasheq` hash the characters of a string with Murmur3 instead of asking .NET ([de40872b](https://github.com/flybot-sg/magic/commit/de40872b14b72d870f5c6606e729316661cd4b6c)). Since then, a keyword hashes to the same number on every runtime.
 
-## Making the build deterministic
+I was digressing a bit, going back to my point on the DLLs drifting, this `hasheq` fix impacted DLLs everywhere (including the stdlib) since it is used in `case` even though we had only touched the C# runtime (`Clojure.dll`) and I forgot to pick the stdlib in my bootstrap commit...
 
-**Deterministic** here means one thing: the same sources and the same toolchain produce the same bytes, on any machine. I found the causes by compiling the same namespace twice, then on two different machines, and diffing the disassembled output. There were four:
+One minute after the `hasheq` commit, I committed the refreshed DLLs ([1b898f5d](https://github.com/flybot-sg/magic/commit/1b898f5d639f83c20f167d3b92ec42a3eb1648d6)). That commit came from `dotnet build`, which rebuilt the compiler and the `clojure.core` family. But the 17 other standard library DLLs, such as `clojure.spec.alpha`, `clojure.pprint` or `clojure.test`, are rebuilt by another task, `bb refresh-stdlib`. I did not suspect that a change in `Clojure.dll` could impact them, so my prompt never put them in scope.
 
-| What changed the bytes | Why | The fix |
-|---|---|---|
-| Order of class members | Maps keyed by host objects iterate in a different order in each process | Sort by content before emitting |
-| Source paths | Each `def` stored the absolute path of its file | Store the load-relative path |
-| Generated names | Numbered by counters shared by the whole process | Reset the counters for each compiled file |
-| Module ID and timestamp | `Reflection.Emit` writes a random GUID and the build time | Overwrite both once the file is saved |
+Seven weeks later, on 9 July, validating any value against a spec regex op (`s/cat`, `s/*`, `s/alt`...) threw on MAGIC ([#40](https://github.com/flybot-sg/magic/issues/40)):
 
-With the four fixes, the bytes depend on the source and the toolchain, and on nothing else. A Linux container running mono 6.12 rebuilds every committed compiler and standard library DLL byte for byte from a tree committed on macOS with mono 6.14.
+```clojure
+(clojure.spec.alpha/valid? (clojure.spec.alpha/cat :a number?) [1])
+;; => No matching clause: :clojure.spec.alpha/pcat
+```
 
-The rest of this section explains each cause, and [docs/deterministic-compilation.md](https://github.com/flybot-sg/magic/blob/main/docs/deterministic-compilation.md) has the full inventory.
+CI could not catch it either: since every rebuild changed every DLL, it could not compare them with the committed ones.
 
-### Class member order
+## "why not make the compiler deterministic then?"
 
-Take one small form:
+As I was explaining this bug to my colleague, he mentioned very casually: "why not make the compiler deterministic then?". So be it.
+
+To find what made the bytes change, I compiled the same namespace twice, disassembled both DLLs into IL text with `monodis`, and diffed them. Then I did the same on two machines: my Mac with Mono 6.14, and a Linux container with Mono 6.12. I (and my friend Claude) found four causes.
+
+### Member order
+
+Take this small `reify`:
 
 ```clojure
 (reify
@@ -104,53 +149,130 @@ Take one small form:
 
 Compiled twice in a row, it used to emit its two methods in two different orders:
 
-```text
-run 1:                            run 2:
-.method public Dispose  ...       .method public ToString ...
-.method public ToString ...       .method public Dispose  ...
-```
+| Method order in the DLL | Run 1      | Run 2      |
+| ----------------------- | ---------- | ---------- |
+| First                   | `Dispose`  | `ToString` |
+| Second                  | `ToString` | `Dispose`  |
 
-Both DLLs hold the same two methods, but member order decides where each body lands in the file, so one swapped pair moves every byte after it.
+The compiler collected those methods in a map keyed by `MethodInfo`, the .NET object that describes a method. It is the same idea as the lockers of `case`: a hash map orders its keys by their hash. But the CLR hashes a `MethodInfo` by identity, with a number it picks in each process, so the order changed at every build! Five places in the compiler iterated maps like this, keyed by `MethodInfo`, `Type` or `Var`, and they now sort their entries first, for instance by the full signature of the method.
 
-The compiler collects those methods in a map keyed by `MethodInfo` objects. A `MethodInfo` is a host object with no value to hash, so the CLR hashes it by identity, with a number it assigns per process, and the map iterates in a different order in every process. Maps keyed by `Type` or `Var` objects have the same problem, and five places in the compiler iterated collections that way. Each now sorts its entries by a key built from the content, which for a method is its full signature string.
+Also, to sort, you need to compare two strings, and the default string comparison of .NET follows the language rules of the machine, like a dictionary would. .NET calls those rules the **culture** of the machine, and such a comparison is **culture-sensitive**. For instance, French compares the accents from the end of the word, so on Mono, the same words sort differently on an English and on a French machine:
 
-Those sorts compare strings by raw UTF-16 code units (`String.CompareOrdinal`). The CLR's default string comparison follows the culture rules of the machine, so the same sort could come out in a different order on another machine.
+| Comparison                              | Sorting `côté`, `coté`, `côte`, `cote` | Sorting `Loïc`, `Lois` |
+| --------------------------------------- | -------------------------------------- | ---------------------- |
+| Default, on an English machine          | `cote coté côte côté`                  | `Loïc Lois`            |
+| Default, on a French machine            | `cote côte coté côté`                  | `Loïc Lois`            |
+| `String.CompareOrdinal`, on any machine | `cote coté côte côté`                  | `Lois Loïc`            |
+
+Most languages do not have this problem because they sort strings by the codes of their characters, what we call **ordinal** sorting. For some reason, the CLR does not do that by default, but it provides a way to do it: `String.CompareOrdinal`. It ignores the culture, and the codes of the characters are the same on every machine. So the fix was simply to use it in every sort of the compiler. It is a bit opinionated, since I do not use the default sorting of the CLR but the one of the JVM. I guess the CLR never made ordinal its default because it would break the existing programs that rely on the culture-sensitive one.
 
 ### Source paths
 
-Every `def` stores the `:file` path of its source in metadata, and it used to be the absolute path, so the bytes depended on where the repo was cloned. It is now the load-relative path, `clojure/zip.clj` instead of `/home/me/.../clojure/zip.clj`, as on JVM Clojure. Some committed DLLs still carried `/home/nasser/...` paths, from builds made years ago by Ramsey Nasser, who wrote MAGIC.
+Next, every `def` stores the path of its source file in its `:file` metadata, and MAGIC used to store the absolute path. So the bytes depended on where the repo was cloned. It is now the load-relative path, `clojure/zip.clj` instead of `/home/me/.../clojure/zip.clj`, as on JVM Clojure. Simpler one.
+
+### MVID and timestamp
+
+Two noise values in each DLL were also preventing determinism: the build time, and the **MVID** (a GUID that identifies the module and is random on every run). The C# compiler has a `-deterministic` flag for that, but `Reflection.Emit`, which MAGIC uses to write its DLLs at build time, has no such option. So the ugly-but-valid trick is to have MAGIC patch the bytes once the DLL is saved: it writes zero into both fields, hashes the whole file with SHA-256, and writes that hash into the MVID.
+
+For instance, `clojure.zip` was rebuilt twice before the fix, in May and in July 2026, without any change to its source:
+
+| Build of `clojure.zip` | Timestamp               | MVID                                   |
+| ---------------------- | ----------------------- | -------------------------------------- |
+| 21 May 2026            | 2026-05-21 02:35:31 UTC | `629c183b-6b8a-41c1-ab5e-47e4a830605c` |
+| 9 July 2026            | 2026-07-09 08:56:25 UTC | `b1945e62-504b-4c44-b938-5574458f15c2` |
+| After the fix          | 0                       | `e6302227-abca-4d26-93ae-74b4a1cb583d` |
+
+After the fix, every rebuild writes the same two values, since the MVID now comes from the content of the DLL.
 
 ### Generated names
 
-Every anonymous fn compiles to a generated type, and those types were numbered by counters shared by the whole process (the gensym counter is one of them). Everything `nos` (Nostrand, the command-line tool that runs MAGIC) does before it compiles your file consumes those counters: booting compiles Nostrand's own Clojure in memory, and resolving dependencies runs more. So any edit to that early code shifted every number in every file compiled after it.
+Every anonymous fn compiles to a generated type, with a name such as `<fn>__49`. That number came from counters shared by the whole process. The problem is that `nos` uses those counters before it compiles any file. And since the counter was global, a change in one file would affect generated type names of all subsequent files.
 
-For example, adding one anonymous fn to `nostrand/core.clj` renumbered every committed standard library DLL, and the only difference in each was `__49` becoming `__50`. The counters now reset at each compile that writes a file, so an emitted name depends only on the namespace and the toolchain. The diagram below shows before and after:
+I only found this one a week after I thought the work was done: on 13 July, a Linux container with Mono 6.12 had rebuilt all 73 committed DLLs of my Mac byte for byte. It was the new byte diff that caught it: adding one `#()` to `nostrand/core.clj` made CI report about 60 standard library DLLs as drifted. The only difference in each was one number. This is `monodis` on the committed `clojure.core.clj.dll`, before and after the fix:
 
-```mermaid
-flowchart TD
-    subgraph after["after"]
-        direction TB
-        a1["one fn added early"] --> a2["every file starts numbering<br/>from the same reset value"]
-        a2 --> a3["only DLLs whose own<br/>source changed differ"]
-    end
-    subgraph before["before"]
-        direction TB
-        b1["one fn added early"] --> b2["the shared counter is one<br/>ahead from there on"]
-        b2 --> b3["every DLL compiled after it<br/>changes: __49 becomes __50"]
-    end
+```text
+before:
+<magic>nostrand_core$loading__18065__auto____44
+<magic>nostrand_core$<fn>__49
+
+after:
+<magic>nostrand_core$loading__18065__auto____0
+<magic>nostrand_core$<fn>__0
 ```
 
-The reset has a price, which Ramsey pointed out when I described it to him. A counter shared by the whole process guarantees that a gensym name is unique in that process, and a reset per file lets two files produce the same name. It only matters when one namespace is split across several files and a macro `def`s a var with a gensym name. Nothing in MAGIC or its standard library does that, and [#141](https://github.com/flybot-sg/magic/issues/141) tracks the fix.
+Before the fix, `__49` was simply the value of the counter after `nos` booted, and the extra `#()` turned it into `__50` in `clojure.core`, and the same +1 everywhere else. Now the counters reset before each file that MAGIC compiles to a DLL ([#64](https://github.com/flybot-sg/magic/issues/64)), so the names only depend on the namespace and the toolchain.
 
-### Module ID and timestamp
+Finally, on 24 July 2026, MAGIC v0.11.0 shipped all these fixes: every DLL that MAGIC compiles now rebuilds byte for byte, on my Mac and on the Linux CI. I was very happy, maybe too much since it is not without flaw.
 
-Two values in the emitted file say nothing about the code: the build timestamp, and the **MVID**, a GUID that identifies the module and is random on every run. `Reflection.Emit` has no option to control either, where the C# compiler has `-deterministic`, so MAGIC patches the bytes once the assembly is saved.
+## August 2026: Ramsey's concern
 
-A file cannot contain the hash of itself, so the order matters. MAGIC first writes zero into both fields, then hashes the whole file with SHA-256 and writes that hash into the MVID slot.
+When I described the counter reset to Ramsey on a call, he pointed out that it could make two names collide. Clojure guarantees that a `gensym` name is unique in the whole process, and well, the reset breaks that guarantee: two files compiled in the same build can now get the same name.
 
-## What the check does today
+Most of the time it does not matter, since locals are lexical and every generated type lives in the DLL of its own file. It only matters when a namespace is split across several files with `(load ...)`, and a macro in both files `def`s a var with a gensym name. Nothing in MAGIC or its standard library does that. But I could reproduce it with a small project:
 
-All of it runs from a single command, `bb check-drift`, in GitHub CI on every change, right after a fresh build. It regenerates every committed output (the DLLs, and the C# files MAGIC generates from templates), then runs `git status` on those paths. If a tracked file changed, something was not refreshed, and the build fails with the list of what drifted:
+```clojure
+;; src/collide/main.clj
+(ns collide.main)
+
+(defmacro defslot [reader-name value]
+  (let [g (gensym "slot")]
+    `(do
+       (def ~g ~value)
+       (defn ~reader-name [] ~g))))
+
+(load "part_a")
+(load "part_b")
+
+;; src/collide/part_a.clj
+(in-ns 'collide.main)
+(defslot read-a :from-a)
+
+;; src/collide/part_b.clj
+(in-ns 'collide.main)
+(defslot read-b :from-b)
+```
+
+`nos build` compiles each loaded file to its own DLL, so both files reset the counter, and both calls of `defslot` expand with the same name:
+
+```clojure
+;; part_a.clj
+(do (def slot10001 :from-a)
+    (clojure.core/defn read-a [] slot10001))
+
+;; part_b.clj
+(do (def slot10001 :from-b)
+    (clojure.core/defn read-b [] slot10001))
+```
+
+The second `def` replaces the first, so `read-a` returns the value of `part_b`, with no error and no warning. Loading the same files from source does not reset the counter, so there the names differ and both readers are right:
+
+|                  | Loaded from source | Compiled to DLLs by `nos build` |
+| ---------------- | ------------------ | ------------------------------- |
+| Name in `part_a` | `slot2111`         | `slot10001`                     |
+| Name in `part_b` | `slot2116`         | `slot10001`                     |
+| `(read-a)`       | `:from-a`          | `:from-b`                       |
+| `(read-b)`       | `:from-b`          | `:from-b`                       |
+
+So Ramsey was right! The fix is tracked in [#141](https://github.com/flybot-sg/magic/issues/141), and it is still open.
+
+## The actual drift check
+
+On every pull request, CI rebuilds everything from the committed sources and compares the result with the committed files:
+
+```mermaid
+flowchart TB
+    pr["pull request:<br/>sources and committed DLLs"] -->|"bb build"| boot["compiler and clojure.core family<br/>rebuilt"]
+    boot --> start
+    subgraph drift["bb check-drift"]
+        start((" ")) -->|"bb regen-callsites"| cs["C# templates<br/>regenerated"]
+        cs -->|"bb refresh-stdlib"| std["rest of the stdlib<br/>rebuilt"]
+        std -->|"bb refresh-nostrand"| nos["nostrand DLLs<br/>rebuilt"]
+    end
+    nos -->|"same bytes as the commit"| pass["clean working tree:<br/>CI passes"]
+    nos -->|"different bytes"| fail["modified files:<br/>CI fails and lists them"]
+```
+
+If a file changed, something was not refreshed, and CI prints what drifted:
 
 ```text
 Drift detected: a generated file or committed DLL is stale.
@@ -158,19 +280,26 @@ The working tree now holds the refreshed version of each path below.
 Commit them if the drift is expected (chore(bootstrap): refresh ...);
 investigate before reverting if not.
 
+ M magic-unity/Runtime/magic/clojure.spec.alpha.clj.dll
  M nostrand/references/clojure.spec.alpha.clj.dll
 ```
 
-Two runtime DLLs are the exception. The C# build stamps the commit SHA into them, so their bytes change with every commit by design, and the check restores them from the commit instead.
+Only `Clojure.dll` and `Magic.Runtime.dll` are not compared, since they embed the commit SHA.
 
-The check has one limit: it can only compare what the build regenerates. When the byte diff went live, seven standard library DLLs were in the repo that no build task ever rebuilt, the oldest from 2020, and one of them came from a source file that could no longer compile ([#45](https://github.com/flybot-sg/magic/issues/45)). The diff could not flag them, because nothing rewrote them. I found them through the old absolute paths still inside them, and the normal flow now rebuilds all seven.
+We can now see exactly which DLLs a change impacted, even when the source diff does not tell. For instance, two compiler fixes from July and August 2026:
 
-## The payoff
+| Compiler fix                                                                                   | DLLs that changed          |
+| ---------------------------------------------------------------------------------------------- | -------------------------- |
+| Load UInt64 constants as raw bits ([#88](https://github.com/flybot-sg/magic/issues/88))         | 1: `magic.core`            |
+| Keep the inline when an intrinsic declines ([#123](https://github.com/flybot-sg/magic/issues/123)) | 71: compiler and stdlib |
 
-We can see exactly which DLLs a source change affects, whether it came from the Clojure compiler or the C# runtime: after a bootstrap, `git status` lists them.
+The diff is also a review tool. Since only the impacted DLLs move, an unexpected DLL in the list is a proof that something has more effect than we think. I often ask Claude Code to look at that list after a change and tell me if anything looks suspicious. So Claude Code is still in the loop, but now it reviews the output of a deterministic tool instead of being the tool.
 
-The drift check in CI is a byte diff, and it catches a missing bootstrap for every DLL the build regenerates.
+So `git log` on one DLL now lists only the commits that really changed it, which simplified debugging a lot.
 
-The diff is also a review tool. Only the DLLs a change really affects move, so an unexpected DLL in the list is a signal. I often ask Claude Code to diff the DLLs after a change and tell me if anything looks suspicious or unexpected.
+## Credits
 
-And we get usable versioning on the DLLs themselves: `git log` on one of them lists only the commits that really changed it. So when a DLL misbehaves, the last commit that touched it, and the source commit paired with it, point to the cause.
+This work would not exist without these people:
+
+- [Ramsey Nasser](https://nas.sr/about/), for creating MAGIC, and for pointing out that the counter reset breaks the uniqueness of gensym names.
+- [Hong](https://github.com/hongheng), for the 2022 "Not a valid card" report, which showed that keyword hashes differ between runtimes.
