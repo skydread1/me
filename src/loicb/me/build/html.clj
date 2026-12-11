@@ -1,6 +1,7 @@
 (ns loicb.me.build.html
   "Static HTML pages for deployment: the home page, then one page per vault
-   page and per post. Every page is the same SPA shell with its own title, description
+   page and per post, with a sitemap.xml that lists them and a robots.txt that
+   points to it. Every page is the same SPA shell with its own title, description
    and Open Graph tags, so link previews show the right page. Its content is
    in the HTML too, for readers and crawlers that do not run JavaScript. The
    SPA replaces it on its first render."
@@ -39,6 +40,17 @@
 (comment
   (route->file "/") ;=> "index.html"
   (route->file "/blog/my-post") ;=> "blog/my-post/index.html"
+  )
+
+(defn- route-url
+  "Absolute URL of a route. The home page has no trailing slash."
+  [route]
+  (str (:base-url config/config) (when (not= route "/") route)))
+
+^:rct/test
+(comment
+  (route-url "/") ;=> "https://www.loicb.dev"
+  (route-url "/blog/p") ;=> "https://www.loicb.dev/blog/p"
   )
 
 (defn- article-html
@@ -114,7 +126,7 @@
                   :og-type     (or og-type "website")
                   :site-name   author
                   :description description
-                  :url         (str (:base-url config/config) (when (not= route "/") route))
+                  :url         (route-url route)
                   :image       (str (:base-url config/config) "/logo.png")
                   :main-js     js-path
                   :style-css   "/css/style.css"})
@@ -129,6 +141,21 @@
   ;=> "<title>A &amp; B | Loic</title><meta content=\"Say &quot;hi&quot;.\"><link href=\"https://www.loicb.dev/blog/p\"><main><p>A &amp; B</p></main>"
   )
 
+(defn- sitemap-xml
+  "Sitemap of the given routes."
+  [routes]
+  (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+       "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
+       (str/join (for [route routes]
+                   (str "  <url><loc>" (route-url route) "</loc></url>\n")))
+       "</urlset>\n"))
+
+^:rct/test
+(comment
+  (sitemap-xml ["/" "/blog/p"])
+  ;=> "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url><loc>https://www.loicb.dev</loc></url>\n  <url><loc>https://www.loicb.dev/blog/p</loc></url>\n</urlset>\n"
+  )
+
 (defn- main-js-path
   []
   (->> (edn/read-string (slurp manifest-file))
@@ -136,7 +163,7 @@
        (str "/js/")))
 
 (defn write-pages!
-  "Write every page into out-dir."
+  "Write every page, sitemap.xml and robots.txt into out-dir."
   [out-dir]
   (let [site     (:site config/config)
         pages    (site-pages (:bio site) (md/load-content))
@@ -146,4 +173,7 @@
             :let [file (io/file out-dir (route->file (:route page)))]]
       (io/make-parents file)
       (spit file (render-page template site js-path page)))
-    (println (str "Generated: " (count pages) " pages in " out-dir "/"))))
+    (spit (io/file out-dir "sitemap.xml") (sitemap-xml (map :route pages)))
+    (spit (io/file out-dir "robots.txt")
+          (str "User-agent: *\nAllow: /\n\nSitemap: " (route-url "/sitemap.xml") "\n"))
+    (println (str "Generated: " (count pages) " pages, sitemap.xml and robots.txt in " out-dir "/"))))

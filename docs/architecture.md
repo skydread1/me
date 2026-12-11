@@ -53,4 +53,6 @@ Because content is embedded at compile time, changing markdown does not hot-relo
 
 `bb dist` also writes `_redirects` via `build/redirects.clj`: a 301 from each old article URL in a post's `aliases` frontmatter to that post. Netlify reads `_redirects` before `netlify.toml`, so the 301 runs before the SPA fallback.
 
+`bb dist` also writes `sitemap.xml` with the URL of every static page, and `robots.txt` that points crawlers to it, via `build/html.clj`, in the same step as the pages.
+
 `bb import-notes` copies `blog/`, `projects/`, `pages/` and `media/` to `content/`, normalizes markdown (strips internal refs, converts `[[wiki links]]` to web links, rewrites `../media/` paths to `/assets/media/`), then runs `copy-assets` so imported media is published to `resources/public/assets/media/` and renders in dev.

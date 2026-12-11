@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Search engines and readers without JavaScript see the content of every page. Before, they saw only "Loading...".
+- A sitemap and a robots.txt help search engines find every article.
 
 ### Changed
 
