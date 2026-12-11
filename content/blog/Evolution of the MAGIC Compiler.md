@@ -18,6 +18,8 @@ rss-feeds:
   - clojure
 aliases:
   - Making Magic stable
+  - MAGIC Compiler and Nostrand Integration
+  - Porting a Clojure Library to the CLR
 ---
 ## TLDR
 
@@ -400,7 +402,7 @@ I wanted one clean package that ships both our fork of ClojureCLR and the latest
 
 ### Integration tests on real libraries
 
-One thing I added also was to automate testing MAGIC and also ClojureCLR on the 30+ libs the gaming platform was relying on. Also, there are not that many public libs ported to the CLR, so I made the effort to port our open-source libs when possible, as well as some of [Robert](https://github.com/robertluo)'s. So I created 2 repos on our Flybot org. The first one is [ci-clj-clr](https://github.com/flybot-sg/ci-clj-clr), which is the image we run internally on our Clojure libs, hence it has [Babashka](https://github.com/babashka/babashka) inside for convenience. But it also bundles JVM Clojure, the latest version of MAGIC and our [fork](https://github.com/flybot-sg/clojure-clr) of ClojureCLR. Details in [Testing a Clojure Library on Three Compilers](https://www.loicb.dev/blog/testing-a-clojure-library-on-three-compilers). The second one is [magic-conformance](https://github.com/flybot-sg/magic-conformance), a runner that clones each library of a list, builds it, and runs its tests on both CLR compilers.
+One thing I added also was to automate testing MAGIC and also ClojureCLR on the 30+ libs the gaming platform was relying on. Also, there are not that many public libs ported to the CLR, so I made the effort to port our open-source libs when possible, as well as some of [Robert](https://github.com/robertluo)'s. So I created 2 repos on our Flybot org. The first one is [ci-clj-clr](https://github.com/flybot-sg/ci-clj-clr), which is the image we run internally on our Clojure libs, hence it has [Babashka](https://github.com/babashka/babashka) inside for convenience. But it also bundles JVM Clojure, the latest version of MAGIC and our [fork](https://github.com/flybot-sg/clojure-clr) of ClojureCLR. Details in [Magic Compiler tested Against 33 Real Libraries](https://www.loicb.dev/blog/magic-compiler-tested-against-33-real-libraries). The second one is [magic-conformance](https://github.com/flybot-sg/magic-conformance), a runner that clones each library of a list, builds it, and runs its tests on both CLR compilers.
 
 Now, to prove to myself and by extension to the client that MAGIC was now stable, I created an internal project that runs both compilers using magic-conformance on all the deps of the games, 30+ libs. This highlighted a few errors remaining in the compiler, and as the MAGIC releases went, more and more libraries were green on my sweep, until September 2026 (MAGIC v0.13.0), when all the libs built and passed their tests on both compilers successfully. Big milestone here! Details in [Magic Compiler tested against real libraries](https://www.loicb.dev/blog/magic-compiler-tested-against-33-real-libraries).
 

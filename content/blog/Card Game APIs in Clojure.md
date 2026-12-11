@@ -84,7 +84,7 @@ flowchart TB
     core -->|"gathered by a Clojure build,<br/>compiled to .NET DLLs by MAGIC"| unity["<b>Unity client</b><br/>the client shell:<br/>rendering · input · networking"]
 ```
 
-The compilation pipeline itself is covered in [MAGIC Compiler and Nostrand Integration](https://www.loicb.dev/blog/magic-compiler-and-nostrand-integration) and [Evolution of the MAGIC Compiler](https://www.loicb.dev/blog/evolution-of-the-magic-compiler).
+The compilation pipeline itself is covered in [Evolution of the MAGIC Compiler](https://www.loicb.dev/blog/evolution-of-the-magic-compiler).
 
 ## The trade-offs
 

@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The table of contents sits in a sidebar on wide screens and highlights the current section. On phones it starts collapsed.
+- Links to MAGIC Compiler and Nostrand Integration open Evolution of the MAGIC Compiler.
+- Links to Porting a Clojure Library to the CLR open Evolution of the MAGIC Compiler.
+- Testing a Clojure Library on Three Compilers is now part of Magic Compiler tested Against 33 Real Libraries. Its old page links there.
+- Magic Compiler tested Against 33 Real Libraries and Rich Comment Tests on the CLR, rewritten by hand to read better.
+- Hot Reload for Clojure in Unity shows a short note until its rewrite by hand is done. The RSS feeds drop it until then.
 
 ## [0.10.0] - 2026-12-11
 
