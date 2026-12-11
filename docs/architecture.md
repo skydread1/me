@@ -31,7 +31,7 @@ Pure `db -> db` updater functions in `db.cljc`. Testable on JVM. All state lives
 
 Tags are split into two categories: project tags, one per file in `content/projects/` (e.g. `lasagna-pattern`, `hibou`), and topic tags (everything else). The tag bar renders two rows with distinct styling (amber for projects, blue for topics). The project row shows each project's name, the project with the newest article first. The topic row shows the 5 most used topics and any active one, then a More/Less button for the rest (`topic-groups`).
 
-Filtering uses a set of active tags (`:tag-filters #{}`). `toggle-tag` adds or removes a tag. A project tag replaces the active project, and topics combine with AND logic. `filtered-posts` returns posts matching ALL selected tags. `year-groups` groups them by year for the `<details>` sections: the latest year is open, and every year is open while a filter is active. URLs encode filters as sorted `+`-separated tags: `/tags/analytics+hibou`. Legacy `/tag/x` URLs still parse correctly.
+Filtering uses a set of active tags (`:tag-filters #{}`). `toggle-tag` adds or removes a tag. A project tag replaces the active project, and topics combine with AND logic. `filtered-posts` returns posts matching ALL selected tags. It also keeps only the posts that contain every word of `:search`, in their title, tags, TLDR or content. The search field sets `:search` with `set-search`, and `go-home` clears it. The search is not in the URL. `year-groups` groups them by year for the `<details>` sections: the latest year is open, and every year is open while a filter is active. URLs encode filters as sorted `+`-separated tags: `/tags/analytics+hibou`. Legacy `/tag/x` URLs still parse correctly.
 
 ## Shared utilities
 

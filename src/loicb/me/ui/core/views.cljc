@@ -190,8 +190,8 @@
     (repo-links repos)]])
 
 (defalias post-list-view
-  "Home page: profile, tag filter, the selected project's card and the posts
-   grouped by year."
+  "Home page: profile, search, tag filter, the selected project's card and the
+   posts grouped by year."
   [{::keys [db dispatch!] :as props}]
   (let [{:keys [author title company company-url location bio years-experience highlights]} (:site db)
         total    (count (:posts db))
@@ -215,8 +215,16 @@
        (if (= filtered total)
          (articles-label total)
          (str filtered " of " (articles-label total)))]]
+     [:input.search-input
+      {:type        "search"
+       :placeholder "Search articles"
+       :aria-label  "Search articles"
+       :value       (:search db)
+       :on          {:input (fn [e] (dispatch! {:db #(db/set-search % (.. e -target -value))}))}}]
      (tag-bar props)
      (some-> (db/active-project db) (project-card dispatch!))
+     (when (zero? filtered)
+       [:p.no-results "No articles match."])
      (for [{:keys [year posts open?]} (db/year-groups db)]
        [:details.year-group {:replicant/key year :open open?}
         [:summary.year-heading

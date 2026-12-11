@@ -43,6 +43,7 @@
           :version          app-version
           :selected-slug    nil
           :tag-filters      #{}
+          :search           ""
           :show-all-topics? false
           :page-shown       0
           :opened-pages     #{}}))
@@ -210,13 +211,47 @@
   (:show-all-topics? (toggle-topics {:show-all-topics? false})) ;=> true
   )
 
+(defn- search-words
+  "Lowercase words of a search query."
+  [query]
+  (some-> query str/trim not-empty str/lower-case (str/split #"\s+")))
+
+^:rct/test
+(comment
+  (search-words "  Replicant  Dispatch ") ;=> ["replicant" "dispatch"]
+  (search-words "   ") ;=> nil
+  )
+
+(defn- matches-search?
+  "True when every word appears in the title, tags, TLDR or content of post."
+  [words {:keys [title tags md-content-short md-content]}]
+  (let [text (str/lower-case (str/join " " (concat [title md-content-short md-content] tags)))]
+    (every? #(str/includes? text %) words)))
+
+^:rct/test
+(comment
+  (matches-search? ["replicant" "dispatch-of"] {:title "Replicant" :md-content "Uses dispatch-of."})
+  ;=> true
+
+  (matches-search? ["replicant" "magic"] {:title "Replicant" :md-content "Uses dispatch-of."})
+  ;=> false
+  )
+
+(defn set-search
+  "Set the search query of the article list."
+  [db query]
+  (assoc db :search query))
+
 (defn filtered-posts
-  "Filter posts matching ALL selected tags (AND logic), sorted newest first."
+  "Posts matching ALL selected tags (AND logic) and every word of the search,
+   sorted newest first."
   [db]
-  (let [tags (:tag-filters db)]
+  (let [tags  (:tag-filters db)
+        words (search-words (:search db))]
     (cond->> (:posts db)
-      (seq tags) (filter (fn [p] (every? (set (:tags p)) tags)))
-      true (sort-by :date #(compare %2 %1)))))
+      (seq tags)  (filter (fn [p] (every? (set (:tags p)) tags)))
+      (seq words) (filter (partial matches-search? words))
+      true        (sort-by :date #(compare %2 %1)))))
 
 ^:rct/test
 (comment
@@ -235,13 +270,20 @@
   (count (filtered-posts {:posts [{:tags ["a"]} {:tags ["b"]}]
                           :tag-filters #{}}))
   ;=> 2
+
+  (filtered-posts {:posts [{:date "2026-02-20" :tags ["a"] :title "Replicant views"}
+                           {:date "2026-02-19" :tags ["a"] :title "MAGIC"}
+                           {:date "2026-02-18" :tags ["b"] :title "Replicant state"}]
+                   :tag-filters #{"a"}
+                   :search      "replicant"})
+  ;=>> [{:title "Replicant views"}]
   )
 
 (defn year-groups
   "Filtered posts grouped by year, newest first. The latest year is open, and
-   every year is open while tag filters are active."
+   every year is open while tag filters or a search are active."
   [db]
-  (let [filtering? (boolean (seq (:tag-filters db)))]
+  (let [filtering? (boolean (or (seq (:tag-filters db)) (search-words (:search db))))]
     (->> (filtered-posts db)
          (partition-by #(subs (:date %) 0 4))
          (map-indexed (fn [i posts]
@@ -264,6 +306,11 @@
   (year-groups {:posts dated-posts :tag-filters #{"b"}})
   ;=>> [{:year "2026" :open? true}
   ;     {:year "2025" :posts [{:date "2025-01-01"}] :open? true}]
+
+  (map :open? (year-groups {:posts       (map #(assoc % :title "Clojure") dated-posts)
+                            :tag-filters #{}
+                            :search      "clojure"}))
+  ;=> [true true]
   )
 
 (defn selected
@@ -324,14 +371,14 @@
   )
 
 (defn go-home
-  "Navigate to home view, clearing selection and tag filters."
+  "Navigate to home view, clearing selection, tag filters and search."
   [db]
-  (assoc db :view :home :selected-slug nil :tag-filters #{}))
+  (assoc db :view :home :selected-slug nil :tag-filters #{} :search ""))
 
 ^:rct/test
 (comment
-  (go-home {:view :detail :selected-slug "x" :tag-filters #{"clojure"}})
-  ;=>> {:view :home :selected-slug nil :tag-filters #{}}
+  (go-home {:view :detail :selected-slug "x" :tag-filters #{"clojure"} :search "magic"})
+  ;=>> {:view :home :selected-slug nil :tag-filters #{} :search ""}
   )
 
 (defn go-page
