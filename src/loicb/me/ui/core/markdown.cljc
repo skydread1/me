@@ -151,7 +151,9 @@
                               (let [highlighted (if (and lang (hljs/getLanguage lang))
                                                   (.-value (hljs/highlight code #js {:language lang}))
                                                   (.-value (hljs/highlightAuto code)))]
-                                (str "<pre><code class=\"hljs\">" highlighted "</code></pre>")))))
+                                (str "<div class=\"code-block\">"
+                                     "<button class=\"copy-code\" type=\"button\">Copy</button>"
+                                     "<pre><code class=\"hljs\">" highlighted "</code></pre></div>")))))
                   :heading (fn [obj]
                              (let [text  (.-text obj)
                                    depth (.-depth obj)
@@ -167,10 +169,16 @@
 (defn render-markdown
   "Render markdown string to HTML hiccup.
    On CLJ: returns raw text in a pre block (for RCT testing).
-   On CLJS: uses marked + highlight.js, with mermaid diagrams rendered after mount."
-  [content]
+   On CLJS: uses marked + highlight.js, with mermaid diagrams rendered after mount.
+   The Copy button of a code block dispatches :copy with the code."
+  [content dispatch!]
   (when (seq content)
     #?(:clj  [:pre content]
        :cljs [:div {:innerHTML           (.parse marked-instance content)
                     :replicant/on-render (fn [{:replicant/keys [node]}]
-                                           (run-mermaid! node))}])))
+                                           (run-mermaid! node))
+                    :on                  {:click (fn [^js e]
+                                                   (when-let [button (.. e -target (closest ".copy-code"))]
+                                                     (dispatch! {:copy {:text (.. button -nextElementSibling -textContent)
+                                                                        :then {:toast "Code copied"}
+                                                                        :else {:toast "Could not copy the code"}}})))}}])))

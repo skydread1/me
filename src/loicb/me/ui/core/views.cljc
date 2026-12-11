@@ -177,14 +177,14 @@
                                                      :history :push})}}
             tag])])]
      (when (seq md-content-short)
-       [:div.post-tldr (markdown/render-markdown md-content-short)])]))
+       [:div.post-tldr (markdown/render-markdown md-content-short dispatch!)])]))
 
 (defn project-card
   "Description of a project, shown above its filtered articles."
-  [{:keys [tag name md-content repos]}]
+  [{:keys [tag name md-content repos]} dispatch!]
   [:div.project-card {:replicant/key tag}
    [:h2.project-card-name name]
-   [:div.project-summary (markdown/render-markdown md-content)]
+   [:div.project-summary (markdown/render-markdown md-content dispatch!)]
    [:div.post-repos
     [:span (if (seq repos) "Open source: " "Closed source")]
     (repo-links repos)]])
@@ -216,7 +216,7 @@
          (articles-label total)
          (str filtered " of " (articles-label total)))]]
      (tag-bar props)
-     (some-> (db/active-project db) project-card)
+     (some-> (db/active-project db) (project-card dispatch!))
      (for [{:keys [year posts open?]} (db/year-groups db)]
        [:details.year-group {:replicant/key year :open open?}
         [:summary.year-heading
@@ -290,7 +290,7 @@
           (repo-links repos)])
        (toc headings (:active-heading db))
        [:div.markdown-content {:replicant/key slug}
-        (markdown/render-markdown md-content)]
+        (markdown/render-markdown md-content dispatch!)]
        (when (> (count headings) 1)
          [:div.back-to-top
           [:a {:href "#"} "Back to top"]])])))
@@ -313,7 +313,7 @@
              (when generated-from (str " from " generated-from)))])
      [:div.markdown-content {:replicant/key slug
                              :class         (when streaming? "streaming")}
-      (markdown/render-markdown md-content)]]))
+      (markdown/render-markdown md-content dispatch!)]]))
 
 (defn app-view
   "Root view. Switches between home, detail and page based on :view in db."
