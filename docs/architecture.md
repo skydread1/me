@@ -13,7 +13,7 @@ Effects execute in deterministic order: `:db`, `:history`, `:animate`, `:theme`,
 
 | Effect | Value | What happens |
 |--------|-------|--------------|
-| `:db` | `(fn [db] db')` | `swap! app-db update root-key f` |
+| `:db` | `(fn [db] db')` | apply `f`, then `swap!` its result under `root-key`; when `f` returns its input, no swap and no render |
 | `:history` | `:push` | `pushState` URL from current state |
 | `:animate` | `(fn [db] db')` | apply `f` every `tick-ms` until it returns its input; with reduced motion, apply it until then at once |
 | `:theme` | `:toggle` | switch `data-theme` on `<body>` between dark and light, and save the choice in `localStorage` |

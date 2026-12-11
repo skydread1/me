@@ -30,7 +30,7 @@ Static SPA — no server. Blog content is embedded at compile time. Deployed to 
 - **Faceted tag filtering**: two-dimensional filtering, one project at a time, and topics combined with AND logic. Click a tag again to deselect it. URL encodes active filters as sorted `+`-separated tags (e.g. `/tags/analytics+hibou`) for shareable, canonical links.
 - **Year sections**: articles grouped by year in native `<details>`, the latest year open.
 - **Pages**: one markdown file per page in `content/pages/`, linked from the header. A page Claude wrote, such as the TLDR page, appears word by word the first time it opens, like a chat reply.
-- **Table of contents** — auto-generated from h2/h3 headings, collapsible via native `<details>`, with smooth-scroll anchor links and back-to-top.
+- **Table of contents**: auto-generated from h2/h3 headings, with smooth-scroll anchor links and back-to-top. On wide screens it sits in a sticky sidebar beside the article and highlights the section being read. On narrow screens it sits above the article, collapsed in a native `<details>`.
 - **Dark/light theme** — toggle with localStorage persistence.
 - **RSS feeds** — per-article feed membership via frontmatter (`rss-feeds: [all, clojure]`).
 - **Compile-time content**: posts, projects and pages embedded in the JS bundle via a macro. No server, no API calls.

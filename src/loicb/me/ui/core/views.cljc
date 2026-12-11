@@ -226,19 +226,41 @@
          (for [post posts]
            (post-card props post))]])]))
 
+(defn- toc-list
+  "Links to the headings, the one to active-id marked as the current one."
+  [headings active-id]
+  [:ul.toc-list
+   (for [{:keys [level text id]} headings]
+     [:li {:replicant/key id
+           :class         (when (= level 3) "toc-h3")}
+      [:a {:href         (str "#" id)
+           :aria-current (when (= id active-id) "location")}
+       text]])])
+
 (defn toc
-  "Table of contents rendered from extracted headings.
-   Only shown when there are 2+ headings."
-  [headings]
+  "Table of contents rendered from extracted headings, collapsed above the
+   article and in a sidebar. Only shown when there are 2+ headings."
+  [headings active-id]
   (when (> (count headings) 1)
     [:nav.toc
-     [:details {:open true}
+     [:details.toc-collapsible
       [:summary "Contents"]
-      [:ul.toc-list
-       (for [{:keys [level text id]} headings]
-         [:li {:replicant/key id
-               :class (when (= level 3) "toc-h3")}
-          [:a {:href (str "#" id)} text]])]]]))
+      (toc-list headings active-id)]
+     [:div.toc-sidebar
+      [:p.toc-title "Contents"]
+      (toc-list headings active-id)]]))
+
+^:rct/test
+(comment
+  (def two-headings [{:level 2 :text "Intro" :id "intro"}
+                     {:level 3 :text "Detail" :id "detail"}])
+  (toc (take 1 two-headings) nil) ;=> nil
+  (first (toc two-headings nil)) ;=> :nav.toc
+  (->> (toc-list two-headings "detail")
+       (tree-seq sequential? seq)
+       (keep #(when (and (map? %) (:aria-current %)) (:href %))))
+  ;=> ["#detail"]
+  )
 
 (defalias post-detail-view
   "Post detail: back link + title + meta + TOC + rendered markdown content."
@@ -266,7 +288,7 @@
          [:div.post-repos
           [:span "Repos: "]
           (repo-links repos)])
-       (toc headings)
+       (toc headings (:active-heading db))
        [:div.markdown-content {:replicant/key slug}
         (markdown/render-markdown md-content)]
        (when (> (count headings) 1)

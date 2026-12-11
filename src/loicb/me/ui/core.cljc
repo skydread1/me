@@ -2,7 +2,8 @@
   "Portfolio SPA entry point — dispatch-of effect pattern.
 
    dispatch-of creates a dispatch function that routes effect maps:
-   - :db applies a pure state updater (swap! app-db update root-key f)
+   - :db applies a pure state updater, and skips the render when it returns
+     its input
    - :history pushes the URL with pushState
    - :animate applies a state updater every tick-ms until it returns its input
    - :theme :toggle switches between dark and light mode
@@ -120,19 +121,21 @@
      (let [self        (volatile! nil)
            timer       (volatile! nil)
            toast-timer (volatile! nil)
+           update-db! (fn [f]
+                        (let [db      (get @app-db root-key)
+                              next-db (f db)]
+                          (when-not (identical? db next-db)
+                            (swap! app-db assoc root-key next-db))))
            tick! (fn tick! [f]
-                   (let [db      (get @app-db root-key)
-                         next-db (f db)]
-                     (when-not (identical? db next-db)
-                       (swap! app-db assoc root-key next-db)
-                       (vreset! timer (js/setTimeout #(tick! f) tick-ms)))))
+                   (when (update-db! f)
+                     (vreset! timer (js/setTimeout #(tick! f) tick-ms))))
            dispatch!
            (fn [effects]
              (doseq [type effect-order
                      :let [effect-def (get effects type)]
                      :when (some? effect-def)]
                (case type
-                 :db      (swap! app-db update root-key effect-def)
+                 :db      (update-db! effect-def)
                  :history (history/push-state! (get @app-db root-key))
                  :animate (do (js/clearTimeout @timer)
                               (if (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)"))
@@ -180,6 +183,23 @@
                     (js/window.scrollTo 0 0))))))
 
 ;;=============================================================================
+;; Scroll tracking
+;;=============================================================================
+
+#?(:cljs
+   (defn on-scroll
+     "Measure the headings of the post on screen, and dispatch them to
+      db/track-heading."
+     []
+     (let [tops    (->> (.querySelectorAll js/document ".markdown-content :is(h2, h3)[id]")
+                        array-seq
+                        (mapv (fn [el] [(.-id el) (.-top (.getBoundingClientRect el))])))
+           at-end? (and (pos? js/window.scrollY)
+                        (>= (+ js/window.scrollY js/window.innerHeight)
+                            (- (.. js/document -documentElement -scrollHeight) 1)))]
+       (dispatch! {:db #(db/track-heading % tops at-end?)}))))
+
+;;=============================================================================
 ;; Navigation
 ;;=============================================================================
 
@@ -214,4 +234,5 @@
      (swap! app-db identity)))
 
 #?(:cljs (defonce _popstate (.addEventListener js/window "popstate" (partial history/on-popstate! on-popstate))))
+#?(:cljs (defonce _scroll (.addEventListener js/window "scroll" #(on-scroll) #js {:passive true})))
 #?(:cljs (defonce _init (init!)))

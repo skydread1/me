@@ -111,6 +111,43 @@
   ;=> []
   )
 
+(def ^:private heading-line-px
+  "Distance from the viewport top, in px, that a heading passes to become
+   active. Must be more than the 4rem scroll-margin-top in style.css."
+  100)
+
+(defn track-heading
+  "Set :active-heading to the last heading above heading-line-px, or to the
+   last heading at the page end. tops holds [id top-px] pairs in document order."
+  [db tops at-end?]
+  (let [id (if at-end?
+             (first (peek tops))
+             (->> tops
+                  (take-while (fn [[_ top]] (<= top heading-line-px)))
+                  last
+                  first))]
+    (if (or (not= :detail (:view db))
+            (= id (:active-heading db)))
+      db
+      (assoc db :active-heading id))))
+
+^:rct/test
+(comment
+  (def reading {:view :detail :active-heading "intro"})
+
+  (:active-heading (track-heading reading [["intro" -400] ["usage" 80] ["end" 600]] false))
+  ;=> "usage"
+
+  (:active-heading (track-heading reading [["intro" -900] ["usage" -300] ["end" 600]] true))
+  ;=> "end"
+
+  (identical? reading (track-heading reading [["intro" 80] ["usage" 900]] false))
+  ;=> true
+
+  (identical? initial-db (track-heading initial-db [["intro" 80]] false))
+  ;=> true
+  )
+
 ;;=============================================================================
 ;; Tags and filtering
 ;;=============================================================================
@@ -274,9 +311,11 @@
   )
 
 (defn select-post
-  "Navigate to post detail view."
+  "Navigate to post detail view, with no heading active yet."
   [db slug]
-  (assoc db :view :detail :selected-slug slug))
+  (-> db
+      (assoc :view :detail :selected-slug slug)
+      (dissoc :active-heading)))
 
 ^:rct/test
 (comment

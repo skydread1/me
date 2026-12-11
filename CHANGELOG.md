@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The table of contents sits in a sidebar on wide screens and highlights the current section. On phones it starts collapsed.
+
 ## [0.10.0] - 2026-12-11
 
 ### Changed
