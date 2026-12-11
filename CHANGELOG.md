@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Search engines and readers without JavaScript see the content of every page. Before, they saw only "Loading...".
+
 ### Changed
 
 - The table of contents sits in a sidebar on wide screens and highlights the current section. On phones it starts collapsed.

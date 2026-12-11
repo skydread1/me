@@ -1,7 +1,9 @@
 (ns loicb.me.build.html
   "Static HTML pages for deployment: the home page, then one page per vault
    page and per post. Every page is the same SPA shell with its own title, description
-   and Open Graph tags, so link previews show the right page."
+   and Open Graph tags, so link previews show the right page. Its content is
+   in the HTML too, for readers and crawlers that do not run JavaScript. The
+   SPA replaces it on its first render."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -39,24 +41,58 @@
   (route->file "/blog/my-post") ;=> "blog/my-post/index.html"
   )
 
-(defn site-pages
-  "One page spec per route: home, every page, then every post."
-  [bio {:keys [posts pages]}]
-  (vec (concat [{:route "/" :description bio}]
-               (for [{:keys [slug title description]} pages]
-                 {:route (str "/" slug) :page-name title :description (or description bio)})
-               (for [{:keys [slug title md-content-short]} posts]
-                 {:route       (str "/blog/" slug)
-                  :page-name   title
-                  :description (plain-text md-content-short)
-                  :og-type     "article"}))))
+(defn- article-html
+  "Title and rendered markdown of a post or page."
+  [title md-content]
+  (str "<article class=\"post-detail\"><h1>" (escape-attr title) "</h1>"
+       "<div class=\"markdown-content\">" (md/md->html md-content) "</div></article>"))
 
 ^:rct/test
 (comment
-  (site-pages "An intro."
-              {:pages [{:slug "tldr" :title "TLDR"}
-                       {:slug "oss" :title "Open Source" :description "Repos."}]
-               :posts [{:slug "p" :title "Post" :md-content-short "A `tldr`."}]})
+  (article-html "A & B" "## Intro\n\nText.")
+  ;=> "<article class=\"post-detail\"><h1>A &amp; B</h1><div class=\"markdown-content\"><h2>Intro</h2>\n<p>Text.</p>\n</div></article>"
+  )
+
+(defn- home-html
+  "The bio, then a link to every post, newest first."
+  [bio posts]
+  (str "<p class=\"bio\">" (escape-attr bio) "</p><ul class=\"post-list\">"
+       (str/join (for [{:keys [slug title date]} (sort-by :date #(compare %2 %1) posts)]
+                   (str "<li class=\"post-item\"><a href=\"/blog/" slug "\">" (escape-attr title) "</a> "
+                        "<span class=\"post-date\">" date "</span></li>")))
+       "</ul>"))
+
+^:rct/test
+(comment
+  (home-html "Hi." [{:slug "old" :title "Old" :date "2025-01-01"}
+                    {:slug "new" :title "New" :date "2026-01-01"}])
+  ;=> "<p class=\"bio\">Hi.</p><ul class=\"post-list\"><li class=\"post-item\"><a href=\"/blog/new\">New</a> <span class=\"post-date\">2026-01-01</span></li><li class=\"post-item\"><a href=\"/blog/old\">Old</a> <span class=\"post-date\">2025-01-01</span></li></ul>"
+  )
+
+(defn site-pages
+  "One page spec per route: home, every page, then every post. :content is
+   the HTML of the page."
+  [bio {:keys [posts pages]}]
+  (vec (concat [{:route "/" :description bio :content (home-html bio posts)}]
+               (for [{:keys [slug title description md-content]} pages]
+                 {:route       (str "/" slug)
+                  :page-name   title
+                  :description (or description bio)
+                  :content     (article-html title md-content)})
+               (for [{:keys [slug title md-content-short md-content]} posts]
+                 {:route       (str "/blog/" slug)
+                  :page-name   title
+                  :description (plain-text md-content-short)
+                  :og-type     "article"
+                  :content     (article-html title md-content)}))))
+
+^:rct/test
+(comment
+  (->> (site-pages "An intro."
+                   {:pages [{:slug "tldr" :title "TLDR" :md-content "Text."}
+                            {:slug "oss" :title "Open Source" :description "Repos." :md-content "Text."}]
+                    :posts [{:slug "p" :title "Post" :md-content-short "A `tldr`." :md-content "Text."}]})
+       (map #(dissoc % :content)))
   ;=>
   [{:route "/" :description "An intro."}
    {:route "/tldr" :page-name "TLDR" :description "An intro."}
@@ -67,28 +103,30 @@
     :og-type     "article"}])
 
 (defn render-page
-  "Fill the HTML template for one page."
-  [template {:keys [author]} js-path {:keys [route page-name description og-type]}]
-  (reduce-kv (fn [html k v]
-               (str/replace html (str "{{" (name k) "}}") (escape-attr v)))
-             template
-             {:title       (util/page-title author page-name)
-              :og-title    (or page-name author)
-              :og-type     (or og-type "website")
-              :site-name   author
-              :description description
-              :url         (str (:base-url config/config) (when (not= route "/") route))
-              :image       (str (:base-url config/config) "/logo.png")
-              :main-js     js-path
-              :style-css   "/css/style.css"}))
+  "Fill the HTML template for one page. The content is HTML, so it is the
+   only value not escaped."
+  [template {:keys [author]} js-path {:keys [route page-name description og-type content]}]
+  (-> (reduce-kv (fn [html k v]
+                   (str/replace html (str "{{" (name k) "}}") (escape-attr v)))
+                 template
+                 {:title       (util/page-title author page-name)
+                  :og-title    (or page-name author)
+                  :og-type     (or og-type "website")
+                  :site-name   author
+                  :description description
+                  :url         (str (:base-url config/config) (when (not= route "/") route))
+                  :image       (str (:base-url config/config) "/logo.png")
+                  :main-js     js-path
+                  :style-css   "/css/style.css"})
+      (str/replace "{{content}}" content)))
 
 ^:rct/test
 (comment
-  (render-page "<title>{{title}}</title><meta content=\"{{description}}\"><link href=\"{{url}}\">"
+  (render-page "<title>{{title}}</title><meta content=\"{{description}}\"><link href=\"{{url}}\"><main>{{content}}</main>"
                {:author "Loic"}
                "/js/main.js"
-               {:route "/blog/p" :page-name "A & B" :description "Say \"hi\"."})
-  ;=> "<title>A &amp; B | Loic</title><meta content=\"Say &quot;hi&quot;.\"><link href=\"https://www.loicb.dev/blog/p\">"
+               {:route "/blog/p" :page-name "A & B" :description "Say \"hi\"." :content "<p>A &amp; B</p>"})
+  ;=> "<title>A &amp; B | Loic</title><meta content=\"Say &quot;hi&quot;.\"><link href=\"https://www.loicb.dev/blog/p\"><main><p>A &amp; B</p></main>"
   )
 
 (defn- main-js-path

@@ -34,7 +34,7 @@ Static SPA — no server. Blog content is embedded at compile time. Deployed to 
 - **Dark/light theme** — toggle with localStorage persistence.
 - **RSS feeds** — per-article feed membership via frontmatter (`rss-feeds: [all, clojure]`).
 - **Compile-time content**: posts, projects and pages embedded in the JS bundle via a macro. No server, no API calls.
-- **Link previews**: `bb dist` writes one `index.html` per route with that page's title, description and Open Graph tags. The preview image is the logo.
+- **Static pages**: `bb dist` writes one `index.html` per route with that page's title, description, Open Graph tags and content. Link previews show the right page, and readers and crawlers without JavaScript see the content. The preview image is the logo.
 - **Obsidian import** — `bb import-notes` normalizes vault markdown (wiki links, media paths, internal refs) for the web.
 
 ## Stack

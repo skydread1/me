@@ -7,19 +7,7 @@
             [loicb.me.build.md :as md]
             [loicb.me.config :as config]
             [clj-rss.core :as rss]
-            [tick.core :as t])
-  (:import [org.commonmark.parser Parser]
-           [org.commonmark.renderer.html HtmlRenderer]
-           [org.commonmark.ext.gfm.tables TablesExtension]))
-
-(def extensions [(TablesExtension/create)])
-(def md-parser (-> (Parser/builder) (.extensions extensions) .build))
-(def html-renderer (-> (HtmlRenderer/builder) (.extensions extensions) .build))
-
-(defn md->html
-  "Convert markdown string to HTML via commonmark-java."
-  [markdown-str]
-  (.render html-renderer (.parse md-parser markdown-str)))
+            [tick.core :as t]))
 
 (def feed-configs (:rss-feeds config/config))
 
@@ -55,7 +43,7 @@
                                           t/instant)
                          :description md-content-short
                          "content:encoded" (str "<![CDATA["
-                                                (-> md-content md->html link-relative->absolute)
+                                                (-> md-content md/md->html link-relative->absolute)
                                                 "]]>")})
           output-path (str "resources/public/blog/rss/" feed-name "-feed.xml")]
       (->> (apply rss/channel-xml (conj items channel))

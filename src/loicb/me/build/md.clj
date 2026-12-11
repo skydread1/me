@@ -5,8 +5,9 @@
    Parses YAML frontmatter via clj-yaml, extracts TLDR sections, and derives
    slug and title from filename. A project file's slug is its project tag.
 
-   Raw markdown is stored (not HTML). Rendering happens at runtime
-   in the browser via marked + highlight.js.
+   Raw markdown is stored (not HTML). The browser renders it at runtime
+   via marked + highlight.js. md->html renders it at build time, for the
+   RSS feeds and the static pages.
 
    Provides the macro `content-data` for embedding content in CLJS at compile time."
   (:require [clojure.java.io :as io]
@@ -14,7 +15,10 @@
             [clj-yaml.core :as yaml]
             [malli.core :as m]
             [malli.error :as me]
-            [loicb.me.util :as util]))
+            [loicb.me.util :as util])
+  (:import [org.commonmark.parser Parser]
+           [org.commonmark.renderer.html HtmlRenderer]
+           [org.commonmark.ext.gfm.tables TablesExtension]))
 
 (def blog-dir "./content/blog/")
 
@@ -61,6 +65,15 @@
     [:date {:optional true} :string]]
    [:fn {:error/message "a page with generated-by needs a date"}
     (fn [{:keys [generated-by date]}] (or (nil? generated-by) (some? date)))]])
+
+(def ^:private extensions [(TablesExtension/create)])
+(def ^:private md-parser (-> (Parser/builder) (.extensions extensions) .build))
+(def ^:private html-renderer (-> (HtmlRenderer/builder) (.extensions extensions) .build))
+
+(defn md->html
+  "Convert markdown string to HTML via commonmark-java."
+  [markdown-str]
+  (.render html-renderer (.parse md-parser markdown-str)))
 
 (defn filepath->slug
   "Derive URL slug from filepath.
