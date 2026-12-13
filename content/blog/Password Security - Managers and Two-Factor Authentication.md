@@ -8,150 +8,190 @@ rss-feeds:
 ---
 ## TLDR
 
-My password and authentication setup: Bitwarden generates and stores a unique password per account, Ente Auth holds the 2FA codes with end-to-end encrypted backups, and printed recovery codes stay offline at home. The whole stack is free, works on every platform, and once set up, logging in is faster than typing a password from memory.
+Using a password manager with strong passwords and enabling 2FA for critical accounts are simple yet powerful steps to protect your online security.
 
-## Why bother
 
-Most people reuse the same two or three passwords everywhere. When one site gets breached (and sites get breached constantly), the leaked email and password pairs end up in public dumps, and attackers replay them against every other service. This is called **credential stuffing**, and it is automated, cheap, and effective. Your bank login is only as strong as the weakest forum you signed up to in 2012.
+## Rationale
 
-The diagram below shows the difference a unique password per account makes:
+One of the best ways to store and organize your online credentials is to use a password manager.
 
-```mermaid
-flowchart TD
-    subgraph reuse["Reused"]
-        direction TB
-        a1["Site A breached"] --> a2["Same password<br/>replayed everywhere"]
-        a2 --> a3["Email, bank, cloud<br/>all compromised"]
-    end
-    subgraph unique["Unique"]
-        direction TB
-        b1["Site A breached"] --> b2["Password works<br/>nowhere else"]
-        b2 --> b3["Damage contained<br/>to Site A"]
-    end
-```
+I personally use Bitwarden because it is free, works on multiple devices, and has been around for a while. There are other options (both paid and free) such as Proton Pass and 1Password, to name a few.
 
-A password manager removes the problem at the root: it generates a random password per account and remembers it for you, so a breach on one site is useless everywhere else. Two-factor authentication (2FA) then covers the remaining case: even if someone gets a password, they still cannot log in without a code from your phone.
+Whether for your personal life or professional life, dealing with credentials is a task that is worth investing time into.
 
-In this article I will go through my setup: [Bitwarden](https://bitwarden.com/) for passwords, [Ente Auth](https://ente.com/auth/) for 2FA codes, and printed recovery codes stored offline.
+In this article, I will explain how a password manager works, how to use it properly, and why enabling 2FA is important for critical accounts.
 
-## Bitwarden
+This article is not sponsored in any way. I will use Bitwarden to illustrate the concepts, but they apply to other password managers as well.
 
-I use Bitwarden because it is open source, works on every platform, and has been around long enough to have a track record. The free tier covers everything in this article.
+## Password Manager
 
-### How it works
+### Vault
 
-Bitwarden stores your credentials in an encrypted **vault** protected by a single **master password**. This is the only password you need to remember. Everything else (website logins, credit card details, secure notes) lives in the vault behind that one key.
+A password manager contains one or more `vaults` that store your different credentials.
 
-The vault supports different entry types for different kinds of credentials:
+You can store your login credentials for the websites you’ve registered on, private notes, your credit card details, etc. Most password managers contain different `types` of credentials with the relevant fields:
 
 ![Bitwarden entry types](/assets/media/password-security/types.png)
 
-### Generating passwords
+Your vault is protected by a `master` password that you must remember.
 
-The real value is not storing passwords but **generating** them. When I register for a new site, I generate a random password (30+ characters) directly in Bitwarden. I never come up with passwords myself, so no two accounts share the same one.
+### Password
+
+Most importantly, the password manager allows you to quickly generate a random password (I often use passwords that are at least 30 characters long). So, when you register for a new website, you can generate a random password and add your email to the vault so you never have the same password in two different places:
 
 ![Bitwarden Password Generator](/assets/media/password-security/password.png)
 
-### The browser extension
+So, more than just storing passwords, we generate them on the fly when we register somewhere. Of course, you can also use it to change your current password for a website.
 
-Bitwarden's browser extension is what makes daily use frictionless. When you visit a site where you have a saved login, the extension icon shows a badge:
+### Adding a Credential Entry
 
-![Bitwarden extension icon](/assets/media/password-security/extension.png)
+Password managers such as Bitwarden have a browser extension that you can install to facilitate the creation of logins and allows you to auto-fill forms.
 
-This badge is also a **phishing** defense. The extension matches logins by URL, so if you navigate to what looks like `reddit.com` but the badge is missing, something is off. The URL might be `redit.com`, or the more subtle `ɾeddit.com` (a homoglyph, a different "r" character that looks like the real one). I always check the badge before entering credentials.
-
-When registering for a new site, clicking `+` in the extension pre-fills the URL and lets you generate a password and save the login in one step:
+Let’s say you want to create a new account on [reddit.com](http://reddit.com/). Once on Reddit, you will typically click on your Bitwarden extension and click the `+` to add a new `login`. Bitwarden pre-fills some fields for you:
 
 ![Bitwarden Login tab](/assets/media/password-security/new-login.png)
 
-After that, returning to the site is just auto-fill. The "too much work" objection is backwards: once set up, logging in is faster than typing a password from memory.
+The `item name` is just to identify what the login is for. You can rename it to just “Reddit” if you want, or if you have multiple reddit accounts, you can put “Reddit 1,” etc.
 
-### Protecting the master password
+Then, you can add the username (which, depending on the website, can be a username or, most of the time, an email address).
 
-The master password is the single point of failure. If someone gets it, they get everything. Two rules:
+And then you generate your password.
 
-1. **Make it strong and memorable.** A long passphrase works well. It is acceptable to write it on paper and store it somewhere safe at home. Never store it digitally.
-2. **Enable 2FA on the vault itself.** This is the most critical account you have. Even if someone learns your master password, they still need the second factor.
+Furthermore, note that Bitwarden has also filled a `url` field with `https://www.reddit.com`. This is actually good because when you navigate to Reddit again, the extension icon will highlight that you have one login saved for this website, like so:
 
-## Ente Auth for 2FA
+![Bitwarden extension icon](/assets/media/password-security/extension.png)
 
-Two-factor authentication means logging in requires both your password (something you know) and a code from your phone (something you have). The standard mechanism is **TOTP** (time-based one-time password): when you enable 2FA on a site, it shows a QR code containing a shared secret. Your authenticator app stores that secret and derives a 6-digit code from it and the current time; the site derives the same code and compares. The diagram below shows a login. Notice that nothing is ever sent to your phone:
+This way, you know that you are on the real website and not on a phishing site like `redit.com` or the more subtle `ɾeddit.com` (note the different 'r' character). Always verify that the little `1` in the extension is showing when you visit the website again.
 
-```mermaid
-sequenceDiagram
-    participant You
-    participant Site
-    participant App as Authenticator app
-    You->>Site: email + password
-    Site-->>You: ask for 2FA code
-    Note over App: derives code offline from<br/>shared secret + current time
-    App-->>You: 6-digit code
-    You->>Site: 6-digit code
-    Note over Site: derives the same<br/>code and compares
-    Site-->>You: logged in
-```
+You can also navigate to the website by clicking on the URL field in your password manager, which is convenient.
 
-That is also why an authenticator app beats SMS. SMS codes travel over the phone network, and attackers can hijack your number through **SIM swapping** (convincing your carrier to move your number to their SIM card) and receive the codes themselves. A TOTP code is derived offline, so there is nothing to intercept. Setup is just as easy (scan a QR code once), thus if a site offers both SMS and an authenticator app, always pick the app.
+Finally, you can add custom fields.
 
-I use [Ente Auth](https://ente.com/auth/) as my authenticator: it is free, open source, externally audited (by Cure53, Symbolic Software, and Fallible), and runs on Android, iOS, desktop, and the web. Most importantly, it backs up your 2FA secrets across devices with end-to-end encryption. The backup matters: if you lose your phone, you restore your codes on a new device instead of re-enrolling every account one by one.
+### Protecting the Vault
 
-I ruled out the two obvious alternatives. [Authy](https://www.authy.com/) is closed source, owned by Twilio, and in 2024 an unauthenticated API endpoint let anyone check whether a phone number had an Authy account; attackers compiled 33 million of them. [Google Authenticator](https://support.google.com/accounts/answer/1066447) syncs your secrets to your Google account without end-to-end encryption, and it chains your 2FA to that account: if Google locks you out, your codes go with it.
+We’ve seen that all the passwords in the vault should be randomly generated so nobody can guess them. But what about access to the vault itself?
 
-### Where to enable 2FA
+To unlock the vault, you need the `master` password. It is the only password you need to remember.
 
-A good rule of thumb: enable 2FA on any account where a breach would cause real damage. At minimum:
+Since this password unlocks your vault and therefore gives access to all your passwords, you must create a **strong password and remember it**. It is acceptable to write it down on a piece of paper and hide it (but never store it on your computer or in the cloud).
 
-- **Password manager** (Bitwarden): the most critical, since it guards everything else
-- **Email**: email is the recovery path for most accounts, so compromising it cascades
-- **Banking and government services**
-- **Cloud storage** if it contains sensitive files
+Also, I recommend enabling 2FA.
 
-Some services enforce their own 2FA systems instead of supporting standard authenticator apps. Steam uses Steam Guard, brokers like IBKR require approval through their own mobile app, and most banks have a proprietary app that can only be activated on one phone at a time. These are all forms of 2FA, they just do not use your authenticator app, so do not be surprised if the setup differs from site to site.
+## 2FA
 
-### Recovery codes: the one mistake to avoid
+### What is 2FA?
 
-When you enable 2FA on a site, it gives you **recovery codes**, one-time-use codes for when your phone is unavailable. The mistake I see people make is storing those recovery codes inside the same Bitwarden vault as their passwords.
+> Two-factor authentication (2FA), also sometimes referred to as two-step verification or multi-factor authentication, is an extra layer of security that requires more than just a username and password to log into an account.
 
-This defeats the entire point of 2FA. A recovery code substitutes for the second factor, so a vault that holds both the password and the recovery code has collapsed your two factors into one, as the diagram below shows:
+Basically, you need another device to approve the login. Most websites dealing with critical logins, such as a password manager, will support and encourage 2FA.
 
-```mermaid
-flowchart TD
-    subgraph together["Same vault"]
-        direction TB
-        w1["Vault compromised"] --> w2["Password +<br/>recovery code"]
-        w2 --> w3["Account taken over"]
-    end
-    subgraph apart["Separated"]
-        direction TB
-        r1["Vault compromised"] --> r2["Password only"]
-        r2 --> r3["2FA still blocks<br/>the login"]
-    end
-```
+> Two Factors: 2FA relies on two distinct factors to verify your identity.
+> 
+> - **Knowledge Factor**: This is usually your password, something you know.
+> - **Possession Factor**: This is something you have, such as a code sent to your phone via SMS, a code generated by an authenticator app, or a security key.
 
-Where to store recovery codes instead:
+It is advisable to use an **authenticator app** rather than SMS-based codes. I personally use [ente](https://ente.io/auth/).
 
-- **Print them** and store them at home, labelled by service
-- **A separate vault** dedicated only to recovery codes, with a different master password
+### When to Use 2FA
 
-## Emails and OAuth
+A good rule of thumb is to enable 2FA for all your “critical” accounts, such as your email service, bank accounts, government accounts, etc. Of course, your password manager is the most critical account, so it’s better to have 2FA enabled for it.
 
-For the email side of the setup (dedicated addresses per context, alias services, encrypted mailboxes), see [Email Privacy with Custom Domains and Aliases](https://www.loicb.dev/blog/email-privacy-with-custom-domains-and-aliases). That article covers how I use Proton + SimpleLogin + custom domains to isolate spam and avoid vendor lock-in.
+### Generated Codes
 
-One related decision: I avoid "Sign in with Google/Facebook" (OAuth) wherever possible. It is convenient, but it ties your access to a third party. If your Google account gets locked or your Facebook gets banned, you lose access to everything linked to it. Email + password + 2FA keeps you in control, and if you later switch email providers, updating a login is straightforward.
+Once you’ve entered your login and password on a website where you’ve enabled 2FA, you will be prompted to enter the 2FA code that is generated on your authenticator app on your phone. This code refreshes regularly. Once you enter the code, you are finally logged in.
 
-If you do keep OAuth logins, that Google or Facebook account is no longer just a social account: it is the key to every service behind it, exactly like the email account is the recovery path for everything else. Treat both accordingly: a generated password and 2FA on the account you sign in with, whether that is your mailbox or your Google account.
+### Recovery Codes
 
-## The full setup
+You will notice that when you activate 2FA on a website, it also allows you to save/print `recovery codes`.
 
-Putting it together, my daily security stack:
+> A recovery code provides an alternative method to verify your two-factor authentication if your authenticator app is not available. When you set up recovery codes, you get a list of codes that are unique to your login. Each code can be used once, and the system tracks each code as it is used.
 
-| Layer | Tool | Purpose |
-|-------|------|---------|
-| Passwords | [Bitwarden](https://bitwarden.com/) | Generate and store unique passwords per account |
-| 2FA codes | [Ente Auth](https://ente.com/auth/) | TOTP codes, end-to-end encrypted backup across devices |
-| Recovery codes | Printed, stored at home | Offline fallback if the phone is lost |
-| Email | Proton + SimpleLogin | Encrypted mailbox, one alias per service |
+Basically, if you lose your phone, you still need a way to access your account, and recovery codes are there for that.
 
-The first three layers are free; the email layer requires Proton Unlimited (which bundles SimpleLogin Premium) and is covered in [Email Privacy with Custom Domains and Aliases](https://www.loicb.dev/blog/email-privacy-with-custom-domains-and-aliases).
+A common mistake is to store them alongside your password in your password manager. Some people just add a custom field like `2FA recovery` to their login entry and add the recovery code there. This is wrong because it defeats the purpose of 2FA. If you do that and someone accesses your vault, they can:
 
-The payoff is simple. Every account has a password that exists nowhere else, a leaked database cannot touch the rest, and a stolen password alone cannot log in anywhere that matters. Day to day, it is all auto-fill: less typing than the two passwords you used to reuse.
+- Use the username + password to log in
+- Use the 2FA recovery code to bypass your phone.
+
+In other words, your 2FA is actually 1FA.
+
+One could argue that if someone manages to access your vault and is determined, they could still access many accounts and cause lots of trouble. I think it’s better to be safe than sorry and limit the damage as much as possible.
+
+To store your recovery codes, I think either of these two options is acceptable:
+
+- Print them and store them in a safe place at your home (just label them to know which one is for which website).
+- Store them in another dedicated vault (different from the one you use for your passwords).
+
+### Forced 2FA
+
+Some organizations, like your government or your bank, might "force" you to set up 2FA. So, you might already be using it in some places.
+
+Some organizations have their own 2FA systems, often using their app. For instance, Steam uses Steam Guard, their own 2FA system. So, don’t be surprised if enabling 2FA differs from website to website.
+
+## Emails
+
+I recommend using 2FA for your emails. You can do that for Gmail, ProtonMail, etc.
+
+Also, store your email passwords in your vault with randomly generated passwords, as usual.
+
+### Different Email Addresses
+
+There are many ways to manage your emails, but if you’re not yet using a password manager, there’s a high chance you use just a few Gmail addresses for your logins (or perhaps some Yahoo Mail or Hotmail from back in the MSN days!).
+
+A simple solution would be to have multiple email addresses for different purposes. A minimal setup could be:
+
+- A personal address (the one you give to friends, government, bank, etc.)
+- A professional address (for job searches, clients, etc.)
+- A trash address (for all the social media stuff)
+- A shopping address (for all the stuff that contains your credit card info or where you make payments: hotels, trips, shopping, etc.)
+
+### Get Rid of Old Addresses
+
+If you have dormant Hotmail, Yahoo, etc., and you really don’t use them anymore, I suggest just deleting them.
+
+If you think some people you know might contact you there, send them your new email address or create a redirect to your main mailbox.
+
+### OAuth 2.0
+
+> OAuth 2.0 is an open standard for authorization that allows users to grant third-party applications access to their resources on another service without sharing their credentials.
+
+Basically, you use OAuth 2.0 (through OpenID Connect, a login layer built on it) when you click on `Sign in with Google` or `Sign in with Facebook`, for instance.
+
+The pros of using third-party logins are that you do not need to remember a separate password for each website. The problem with this setup is, what if your Google account is compromised?
+
+What about your Facebook account being banned for some unknown reason? You would lose access to all the websites you logged in with Facebook. Convenience always has a cost, and the cost here is that you are reliant on Google and Facebook.
+
+I recommend using email + password + 2FA login instead of third-party services like Google. `Privacy` folks will recommend this even more.
+
+Of course, for more privacy, you would use a different email service than Gmail, but at least by using email + password, in the future, if you want to change your email address to, let’s say, a Proton address (or a custom domain one), it will be straightforward to do so on each website.
+
+## Separation of Concerns
+
+You might want to have multiple vaults. You could have one vault for personal logins and one vault for professional logins. You just need to remember two master passwords instead of one (DO NOT use the same one).
+
+## It Seems Too Much Work Just for Login
+
+You might think that, but it is the opposite.
+
+Once the login is created (it only takes a few seconds to generate the password and enter your email address in the password manager), every time you go back to the website and your vault is unlocked, you can just auto-fill the forms. And if the website does not allow auto-fill, you can just copy/paste from the vault and you’re done.
+
+Enabling 2FA will only be done on some of your accounts, and it does not take too long:
+
+- Scan the QR code with your authenticator app and enter the generated code.
+- Print recovery codes or add them to a secondary vault.
+
+That does not take long to do and gives you peace of mind.
+
+## Step-by-Step Recap
+
+You want to create an account for a new website.
+
+1. Click the Bitwarden extension once on the website.
+2. Add your email that you use for important stuff in the `username`.
+3. Generate a random `password`.
+4. Save and `auto-fill` the registration form for the website.
+5. Once the account is created, go to the settings, and you’ll see that you can enable `2FA` and click on that.
+6. Open your authenticator app.
+7. Scan the QR code shown by the website to add the code to your app.
+8. The website will expect you to enter the generated code to finalize the 2FA setup.
+9. The website will show the recovery codes (print them, label them, and hide them in your home).

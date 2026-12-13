@@ -134,7 +134,7 @@ Why a plugin when the global `CLAUDE.md` already points at the vault? Because th
 
 ## Vault vs shared project context
 
-The vault is my knowledge: cross-project patterns, framework comparisons, debugging techniques, decision records. It is not the only place context lives. Each project also carries a `PROJECT_SUMMARY.md` (an LLM-friendly file describing the architecture, key files, and recent changes) and its own `CLAUDE.md`. Those are checked into git and help everyone on the team, whatever editor or model they use. The conventions the team shares live in Claude Code plugins rather than in my vault, a split I describe in [Building Claude Code Plugins for the Team](https://www.loicb.dev/blog/building-claude-code-plugins-for-the-team).
+The vault is my knowledge: cross-project patterns, framework comparisons, debugging techniques, decision records. It is not the only place context lives. Each project also carries a `PROJECT_SUMMARY.md` (an LLM-friendly file describing the architecture, key files, and recent changes) and its own `CLAUDE.md`. Those are checked into git and help everyone on the team, whatever editor or model they use. The conventions the team shares live in Claude Code plugins rather than in my vault.
 
 The two work at different scopes. A vault note on Rama partitioning helps me across every project I touch; an updated `PROJECT_SUMMARY.md` helps the next person who opens a session on that repo. Together they mean I am not a knowledge bottleneck for my team.
 

@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A post can be unlisted. It still opens at its URL, but the article list, the sitemap and the RSS feeds skip it.
 
+### Changed
+
+- Apex Domain to Subdomain Redirect, Card Game APIs in Clojure, Date and Time in Clojure with Tick, Testing in Clojure - Tools and Techniques, Gaming Stats Aggregation with Rama, Email Privacy with Custom Domains and Aliases and Password Security - Managers and Two-Factor Authentication show their hand-written text again, with fixes.
+- Clojure Monorepo with Babashka, rewritten by hand.
+- Links to Building a Pure Data API with Lasagna Pattern, Clojure Protocols and the Decorator Pattern, Pull Playground - Interactive Pattern Learning, Flybot.sg - A Full-Stack Clojure Web App, Managing Web App Modes with Fun-Map in Clojure and From Functions to Data - Evolving a Pull-Pattern API open Pull Pattern in Clojure. It shows a short note until the article is written. The article list skips it until then.
+- The article list skips Hot Reload for Clojure in Unity until its rewrite by hand is done.
+
+### Removed
+
+- Monte Carlo Tree Search for Card Games in Clojure, Building Claude Code Plugins for the Team and Hibou - An Attempt at a Generic Analytics Platform with Rama. Their links open the home page.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added

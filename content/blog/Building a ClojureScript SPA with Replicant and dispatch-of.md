@@ -36,7 +36,7 @@ Views stay pure data, so you can test them without a DOM, and there are no closu
 
 The catch shows up once the app does real work. A single interaction is rarely one thing: a click might set a loading flag, fire a request, and change the URL all at once, and a later effect often needs the state an earlier one just set. Data actions make you name each such bundle as its own keyword that the central handler expands into those steps, in order, so the handler grows a branch for every combination. On top of that, the action data is frozen when the view renders, so the moment a handler needs the current state, it has to look it up in `app-db` and work it out there. Both pressures pull logic that belongs with the interaction into one central place.
 
-[Robert Luo](https://github.com/robertluo) suggested a different shape, and it is what we built on. Instead of dispatching data that *describes* an action, a component closes over a `dispatch!` function and calls it directly with a map of **effects**:
+[Robert Luo](https://github.com/robertluo) suggested a different shape, and [Andrean](https://github.com/chickendreanso) and I built on it. Instead of dispatching data that *describes* an action, a component closes over a `dispatch!` function and calls it directly with a map of **effects**:
 
 ```clojure
 ;; Our way: a function handler that calls dispatch! with an effect map
@@ -63,7 +63,7 @@ The effect set is per-app. The playground needs three. flybot-site, which has lo
 | `:logout`   | `"/url"`                          | POST `/logout`, then redirect (CSRF-safe) | flybot-site |
 | `:navigate` | `"/url"`                          | hard browser redirect                     | flybot-site |
 
-One name collision is worth flagging: the `:db` effect updates the in-browser `app-db` atom, not the server. Writes to the backend go through `:pull`, since a [pull pattern](https://www.loicb.dev/blog/building-a-pure-data-api-with-lasagna-pattern) both reads and writes depending on its shape. So saving a post is a `:pull`, not a separate effect, and its `:then` folds the response back into the local `:db`.
+One name collision is worth flagging: the `:db` effect updates the in-browser `app-db` atom, not the server. Writes to the backend go through `:pull`, since a [pull pattern](https://github.com/flybot-sg/lasagna-pattern) both reads and writes depending on its shape. So saving a post is a `:pull`, not a separate effect, and its `:then` folds the response back into the local `:db`.
 
 This composes with no extra wiring. Adding an effect type is one new key and one new branch in the router, not a registration step somewhere else.
 
@@ -161,7 +161,7 @@ The watcher is the only thing that renders, and it always reads the stable `disp
 
 The router runs the pattern, then feeds the `:then` result back through `@self`. That is how one operation chains into the next: a `:then` can return `{:db … :pull :another-op}`, and the map flows straight back into the loop. Because `resolve-pull` returns plain data and touches nothing, it tests on the JVM with no browser.
 
-How the playground actually runs that pattern, in-browser through SCI or over HTTP to a server, is its own topic. See [Pull Playground - Interactive Pattern Learning](https://www.loicb.dev/blog/pull-playground-interactive-pattern-learning).
+How the playground actually runs that pattern, in-browser through SCI or over HTTP to a server, is its own topic. See the [pull-playground example](https://github.com/flybot-sg/lasagna-pattern/tree/main/examples/pull-playground).
 
 ## The pure state layer
 

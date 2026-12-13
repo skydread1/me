@@ -11,120 +11,135 @@ rss-feeds:
 ---
 ## TLDR
 
-A proof of concept for replacing Apache Druid + Imply with an all-Clojure analytics stack: Kafka events pre-aggregated by a [Rama](https://redplanetlabs.com/learn-rama) module, queried through a pullable EDN API, and visualized in a Replicant SPA. Built on a beta version of Rama, it proved the pipeline end to end and shaped the generic platform that came after it.
+I am currently working on a project that aims at moving our gaming platform stat aggregation and visualization project to a new stack.
+
+We have an event-driven system that produces lots of events in multiple kafka topics. Our current solution to aggregate stats and visualize them in dashboards is the setup [Apache Druid](https://druid.apache.org/) + [Imply](https://imply.io/).
+
+As a **Clojure**-focused company, we decided to experiment with a new architecture: [Rama](https://redplanetlabs.com/learn-rama) + in-house full-stack Clojure Visualization tool.
+
+
+## Rationale
+
+I worked on a POC on a project that aims at moving our gaming platform stat aggregation and visualization project to a new stack.
+
+We have an event-driven system that produces lots of events in multiple kafka topics. Our current solution to aggregate stats and visualize them in dashboards is the setup [Apache Druid](https://druid.apache.org/) + [Imply](https://imply.io/).
+
+As a **Clojure**-focused company, we decided to experiment with a new architecture: [Rama](https://redplanetlabs.com/learn-rama) + in-house full-stack Clojure Visualization tool.
+
+In this article, I will show my reasoning step by step.
 
 ## Context
 
-Our gaming platform produces a high volume of events across multiple Kafka topics. The stack aggregating and visualizing those stats was [Apache Druid](https://druid.apache.org/) + [Imply](https://imply.io/), and game operations kept hitting its walls. The worst was cross-topic joins: Druid caps join subquery intermediates at 100k rows (`maxSubqueryRows`), and at our data volumes the queries blew past it. Beyond that, changing an aggregation method after ingestion was not easy, and the SQL grew verbose quickly. On top of it, the whole OLAP layer sat outside our Clojure codebase, a separate system to operate and pay for.
+Rama being in Beta, it was quickly evolving as I was experimenting with it.
 
-As a Clojure-focused company, we wanted to know whether [Rama](https://redplanetlabs.com/learn-rama), Red Planet Labs' distributed stream processing platform, could replace that layer entirely. The goal was deliberately **end to end**: a Rama module ingesting real events, an authenticated API in front of it, and a dashboard UI on top. Not the smartest analytics engine, the whole chain working. I led the POC, with a colleague handling the AWS cluster setup and another joining later on the application side.
+When I started experimenting with Rama, Rama version was *0.17.0*.
 
-Rama was still in beta when I started (v0.17.0 in August 2024) and reached its public 1.0 release mid-project, in March 2025. [Nathan Marz](https://github.com/nathanmarz) was responsive throughout, helping us understand the platform as it evolved.
+[Nathan Marz](http://nathanmarz.com/about/) guided me throughout the different releases and was always very prompt to help me understand Rama. He also helped us find the AWS setup that could suit our needs the best.
 
-## Why Rama
+## Locally test a Rama module with External Kafka support
 
-Rama combines stream processing and state management in one platform. Instead of Kafka consumers feeding a separate OLAP store with a query layer on top, our Druid + Imply setup, one Rama module handles ingestion, stateful computation, and querying. A **module** is the deployment unit: it declares depots (append-only event logs), an ETL topology that consumes them, PStates (partitioned, durable indexes) holding the results, and query topologies to read them back. For our use case this meant:
+The first goal I set up was to just be able to run locally a simple Rama module that aggregates data from one external kafka topic in a PState (a rollup: sums, distinct sets and top-N lists per time granularity, not the events themselves) and provide a few query topologies to fetch data from that PState.
 
-- **Kafka integration**: [rama-kafka](https://github.com/redplanetlabs/rama-kafka) connects Rama directly to external Kafka topics
-- **PStates for storage**: the aggregated stats live in Rama itself, no separate database
-- **Query topologies**: queries run co-located with the data, avoiding network hops for reads
-- **Microbatch topology**: simpler fault-tolerance semantics, higher throughput, and more expressive due to batch blocks
+I used a `microbatch` topology because it has simpler fault-tolerance semantics, higher throughput, and is more expressive due to availability of batch blocks.
 
-The diagram below shows the stack the POC ended up with: events flow left to right into PStates at write time, and the dashboard pulls the pre-computed results back out.
+Rama provides an In-Process Cluster (IPC) to perform unit testing. So to ensure that the microbatch topology was working as expected and that the query topologies fetched data properly, I wrote some unit tests using the IPC.
 
-```mermaid
-flowchart LR
-    subgraph kafka["Kafka"]
-        t1["game topics"]
-        t2["prop topics"]
-    end
-    subgraph mod["Rama module"]
-        dep["Depots"] --> etl["Microbatch ETL"]
-        etl --> ps["PStates<br/>rolled-up stats"]
-        ps --> qt["Query<br/>topologies"]
-    end
-    t1 --> dep
-    t2 --> dep
-    qt -->|foreign-query| api["Pullable API<br/>auth + Malli"]
-    api -->|EDN| spa["SPA<br/>Replicant + ECharts"]
-```
+Red Planet Labs provides a repo [rama-kafka](https://github.com/redplanetlabs/rama-kafka) to connect Rama depots to external kafka topics. So I was able to connect an external kafka cluster to the Rama module via the rama-kafka `KafkaExternalDepot`.
 
-## The analytics module
+## Locally test a Rama module on a single-node cluster
 
-The first goal was a module that ingests game events, pre-aggregates them into PStates organized by time granularity and dimensions, and exposes query topologies to fetch the results. This is a **rollup-only** approach: metrics are computed at write time and stored in deeply nested maps, one rollup per granularity, and queries return pre-computed aggregates, never individual records. Reads are fast, but the set of dimensions and metrics is fixed at module definition time.
+The IPC allows you to run everything in one JVM process.
 
-Rama makes you think in reverse compared to Druid. With Druid, the data is stored the way the engine stores it, and you optimize your queries to get what you want out of it. With Rama, you start from the queries you want to serve, then design the PState shapes and the dataflow code that aggregates into them, partitioned and indexed with the end goal in mind.
+Worker processes are simulated as threads.
 
-We stuck to nested map PStates on purpose. It is the shape Rama's documentation and path API are built around, and a POC is exactly the time to learn how a platform wants to be used, not to fight it with a custom storage layout. Exotic PState designs could wait until we understood the idiomatic one.
+So you get parallel processing to test the behavior of your app but you do not get distributed parallel processing as you would do in prod that have multiple processes and multiple machines.
 
-Concretely, the game stats PState was a nested map keyed by granularity, then by dimensions, down to a time bucket holding a stats record (trimmed here for readability):
+Running a [single node cluster](https://redplanetlabs.com/docs/~/operating-rama.html#_running_single_node_cluster) locally can allow you to test your modules on multiple processes.
+
+While the cluster runs on a single machine, it does start multiple processes which enables the actual distribution:
+
+- **Realistic Behavior**: The single-node cluster mimics a distributed system more accurately by involving actual network communication.
+- **Serialization Testing**: Messages and states are serialized and deserialized as they pass between processes, uncovering potential serialization issues that might not appear in IPC.
+- **Partition and Worker Distribution**: You can observe how partitions are distributed among worker processes and test real parallelism.
+- **Failure Handling**: You can simulate scenarios like worker crashes or Zookeeper downtime.
+
+Therefore, I built the rama module as an uberjar and deployed it on a single-node cluster on my machine to ensure it was working as expected. I was able to query data from my REPL using the `foreign-invoke-query` function.
+
+## Test a Rama module on an AWS multi-node Cluster
+
+My colleague set up a multi-node Rama cluster on our AWS. We then deployed the telemetry module provided by Rama (to get the cluster metrics showing in the UI) and our own module with success.
+
+## Designing an API
+
+Rama has a built-in [REST API](https://redplanetlabs.com/docs/~/rest.html#gsc.tab=0) for doing depot appends, PState queries, and query topology invokes with HTTP requests. This allows Rama modules to be read and written to from any programming language, as well as allowing ad-hoc queries to be done with tools like curl.
+
+The REST API uses JSON to represent arguments and responses. All requests are done using POST requests so that JSON can be provided in the body.
+
+However, in our case, we use Clojure and we of course prefer to use EDN for our queries. Furthermore, we want to avoid hitting the Rama cluster with invalid requests.
+
+So I decided to have a dedicated app that encapsulates the Rama logic. By the nature of our analytics use case, we never need to fetch data from a specific partition only (via `foreign-select`). The dashboards always fetch multiple games, multiple users, etc. So we always fetch PState data across multiple partitions therefore we always interact with the Cluster using query topologies (via `foreign-invoke-query`).
+
+We do not want the dashboard app (client) to require any knowledge about Rama design. Hence the custom rama-api app that provides malli schema validation of any input given. The rama-api app performs the correct foreign queries if the http request contains a valid pure EDN query such as:
 
 ```clojure
-(def GameStatsSchema
-  {Keyword            ;; granularity (:hour, :day, ...)
-   {String            ;; game
-    {String           ;; server
-     {String          ;; platform
-      (r/map-schema
-       Long            ;; time bucket
-       ScoreStat       ;; running totals
-       {:subindex? true})}}}})
+{:time-window {:kind :absolute
+               :from "2024-08-20T09:00:00+08:00"
+               :to "2024-08-20T10:00:00+08:00"}
+ :filters {:seed-ids "fuc|tax-up"
+           :reward-types #{:reward.type/task}}
+ :group-by-keys [:reward-type :__time]}
 ```
 
-`ScoreStat` is a Clojure record holding running totals (score, money, tax, event count) plus a cardinality sketch for distinct users, since exact distinct counts would mean storing every username at every path. Each incoming event updates the record at its path, once per granularity. The bucket maps are subindexed, so a query can page through a large time range without deserializing the whole map.
+Actually, we even use the [lasagna-pull](https://github.com/flybot-sg/lasagna-pull) to represent our API as pure clojure data.
 
-The module first ran on sample events appended to native Rama depots; ingestion from the real Kafka clusters came a month later through rama-kafka. Testing and deployment followed a ladder: Rama's In-Process Cluster (IPC) simulates worker processes as threads in a single JVM for unit tests, then we uberjar'd the module onto a single-node cluster (multiple processes on one machine) to exercise actual serialization and partition distribution, and finally deployed to a multi-node Rama cluster on AWS set up by my colleague.
+So to sum up, we use our own API instead of built-in Rama REST API. Our API only uses pull request and represents the API endpoints as one single pullable (via a pattern) EDN data structure. The client only hits the rama-api server so the rama logic is never exposed. The server also takes care of authorization.
 
-## The API
+## Local Client
 
-Rama ships a [built-in REST API](https://redplanetlabs.com/docs/~/rest.html) for depot appends and PState queries via JSON. We built our own API service instead, for several reasons:
+As I was working on our rama-api app, a colleague started working on a local client first.
 
-- **EDN over JSON**: we prefer working with EDN in Clojure
-- **Validation**: [Malli](https://github.com/metosin/malli) schemas reject malformed queries before they hit the Rama cluster
-- **Encapsulation**: the frontend never needs to know about Rama internals (partitions, PState names, query topology signatures)
-- **Authorization**: the API layer handles authentication
+I suggested to use a Clerk notebook first just to display statically the data in a good UI locally for a quick POC. My colleague went a step further and made the Clerk notebook dynamic leveraging reagent and [clerk-sync](https://book.clerk.vision/#clerk-sync):
 
-The API is built on [lasagna-pull](https://github.com/flybot-sg/lasagna-pull): the client sends an EDN pattern describing what it wants, and the server returns exactly that shape. Since our dashboards always aggregate across partitions (multiple games, multiple users), the API talks to Rama exclusively through query topologies (`foreign-query`), never through direct partition lookups (`foreign-select`). For large scans, the query topologies use Rama's `yield-if-overtime` to paginate instead of blocking a task thread.
+> Clerk Sync is a way to support lightweight interactivity between Clerk's render display running in the browser and the JVM. By flagging a form defining an atom with ::clerk/sync metadata, Clerk will sync this atom to Clerk's render environment. It will also watch recompute the notebook whenever the value inside the atom changes.
 
-The API started as a namespace inside the module repo, but the two evolve at different speeds (a module redeploy is a heavier operation than bouncing a stateless web server), so after a few weeks we extracted it into its own service with its own release cycle.
+So the clerk notebook pretty much behaved like a classic reagent app.
 
-## The dashboard UI
+Thus, the client hits the rama-api via http post requests on the JVM and renders the results in graphs on the browser via the clerk sync atom. The user interacts with the browser to modify the queries (all represented as EDN) and the dashboard is refreshed every 5min.
 
-The frontend is an SPA using [Replicant](https://replicant.fun/) for rendering and [ECharts](https://echarts.apache.org/) for visualizations. Users compose dashboards out of query panes, each pane bound to one query EDN describing the time window, data source, grouping, and filters. Since the API is pullable, each pane asks for exactly the data its chart needs and nothing more.
+## Supporting more topics
 
-## Dashboards: Datomic first, then Rama
+We have many kafka topics and we have lots of different kind of metrics we want to aggregate and monitor on our gaming platform. So we then focused on improving the implementation of the backend (the rama module).
 
-Saved dashboards need CRUD storage, and the first version used [Datomic](https://www.datomic.com/), since we already ran it for other applications. It worked, but a teammate pointed out the obvious: we were operating a whole second stateful system to store a handful of EDN maps, next to a Rama cluster whose entire point is stateful storage. He was right.
+As Red Planet Labs releases new Rama versions and with the feedback from Nathan Marz, we are able to improve the implementation of our rama app and also improve our AWS setup to have an acceptable performance. It is still work in progress but we are getting there.
 
-Two months later we replaced it with a small dedicated Rama module handling dashboard CRUD via a depot and a PState. Writing it took only a few days, because by then the module patterns were familiar. One less system to operate, and the dashboards store scales and deploys like everything else in the stack.
+## SPA web app for the client
 
-## What the POC proved
+Instead of having the client being just a local clerk notebook, we switched to a proper SPA using [Replicant](https://github.com/cjohansen/replicant) as rendering library.
 
-The timeline below shows how the pieces landed over the nine months of the POC.
+## Dashboards as Rama module
 
-```mermaid
-timeline
-    title From first module to full stack
-    Aug 2024 : First module on Rama 0.17.0 beta : IPC tests, single-node cluster
-    Sep 2024 : Props aggregation : rama-kafka ingestion
-    Oct 2024 : Pullable web API on lasagna-pull
-    Nov 2024 : API extracted into its own service
-    Feb 2025 : Dashboard CRUD on Datomic
-    Mar 2025 : Rama 1.0 public release
-    Apr 2025 : Dashboards moved into a Rama module : Replicant SPA
-```
+At first, I was going to use Datomic to store our user dashboards by force of habit and because we already use Datomic for other apps in our EKS cluster.
 
-At the end we had the full chain we set out to build:
-- Two Rama modules: one for analytics (pre-aggregated stats by granularity), one for dashboards
-- A pullable API service with authentication encapsulating all Rama logic
-- A Replicant SPA with a dashboard builder and ECharts visualizations
+However, [Luo Tian](https://github.com/robertluo) mentioned to me: "why not store them with Rama since we are using it to store our analytics anyway, let's commit to it fully". It made total sense and writing a simple Dashboard Rama module took my colleague just a few days because of how intuitive Rama gets with time.
 
-The POC proved the chain: events flowed from Kafka through PStates to an authenticated API and onto a dashboard, in Clojure top to bottom. Building it taught us the platform's idioms: depots, nested PStates, query topologies, deployment.
+## POC complete
 
-Let's be frank about what it did not prove: this was not a Druid + Imply replacement yet, and comparing the two at that point would have been meaningless. Druid indexes raw records and answers ad-hoc questions; our module only answered the questions wired into it at write time, for one client's event schema. The limitations were clear:
+At this point, we were able to show our client some working dashboard builders with only rolled-up data per granularity.
 
-- **One monolithic module**: the analytics module was tightly coupled to one client's event schema
-- **Config drift**: the API validation schemas and the Rama module definition were maintained separately
-- **Only rolled-up data**: PStates stored pre-aggregated metrics, with no access to individual records, so no ad-hoc queries
+So we had 2 Rama modules: one for analytics and one for dashboards
 
-The next step was to generify the stack into a reusable, configuration-driven platform. That became [Hibou](https://www.loicb.dev/blog/hibou-an-attempt-at-a-generic-analytics-platform-with-rama).
+We had a pullable API server with authentication and that encapsulates the rama queries.
+
+The POC was complete in the sense that we proved Rama can aggregate our Kafka events and serve dashboards built on them. But it only proved that for rollups: the module pre-aggregates each metric per time granularity when the event arrives, and never keeps the events themselves. A dashboard can only ask a question we planned at write time. So the POC did not replace Druid for real analytics: no ad-hoc queries, no drill-down to a single game or user.
+
+## Limitations
+
+The main limitations are the following:
+- only rolled-up data: a new question (a new dimension, a new filter) needs a new rollup in the module and a replay of the Kafka topics
+- only one big module for `analytics`
+- the `analytics` module implementation works for our current client but it is not generic and easy to maintain
+- the API pullable data implementation is too coupled with the Rama module: they do not share configs yet
+
+## Next goal
+
+The next step is to have a generic `analytics` module builder with clear configs. And we want these configs to be easily reusable for the API/frontend validation schema for the different queries.

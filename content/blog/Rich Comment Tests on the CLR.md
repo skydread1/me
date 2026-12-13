@@ -70,7 +70,7 @@ So now we have cleaner expectations, all the following expressions pass:
 (map inc [1 2]) ;=> [2 3]
 ```
 
-Two benefits results from this. The expectation now evaluates **after** the form it describes, so `(def m {:a 1}) ;=> #'m` works. Also an expectation that throws reports at its own line so subsequent assertions in the block are still evaluated.
+Two benefits result from this. The expectation now evaluates **after** the form it describes, so `(def m {:a 1}) ;=> #'m` works. Also an expectation that throws reports at its own line so subsequent assertions in the block are still evaluated.
 
 This is technically a breaking change. An expectation that relied on the fallback now reports an error: a list that throws when evaluated, such as `(nil 4 3 2 1)` or `(:a)`, or a symbol with no var. Clients just have to swap the parentheses for brackets, or add a quote, to get the suite green again like in any deftest. Realistically, it is trivial to update: among the 30 repos where we use RCT at Flybot, with around 5000 `;=>` assertions, only 32 assertions needed to be updated.
 
@@ -124,7 +124,7 @@ flowchart LR
     gen --> out["generated .cljc<br/>plain deftest"] --> run
 ```
 
-So `rct-clr` is actually a deftest file generator on the JVM, and both CLR compilers run the file it writes. On ClojureCLR, `cljr -X:test` runs it with David Miller's [port](https://github.com/dmiller/test-runner) of the Cognitect test-runner. On MAGIC, `nos test` runs it with `clojure.test` directly. In retrospect, `rct-clr` was not the best name: it does not run RCT on the CLR, it turns RCT blocks into `deftest`s. I should have call it `rct->deftest` or something like that.
+So `rct-clr` is actually a deftest file generator on the JVM, and both CLR compilers run the file it writes. On ClojureCLR, `cljr -X:test` runs it with David Miller's [port](https://github.com/dmiller/test-runner) of the Cognitect test-runner. On MAGIC, `nos test` runs it with `clojure.test` directly. In retrospect, `rct-clr` was not the best name: it does not run RCT on the CLR, it turns RCT blocks into `deftest`s. I should have called it `rct->deftest` or something like that.
 
 How the generator works is that it scans the source directories, loads each namespace, finds every `^:rct/test` block, and writes the assertions into one `.cljc` file:
 

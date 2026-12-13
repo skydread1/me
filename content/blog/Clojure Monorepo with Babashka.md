@@ -7,73 +7,170 @@ tags:
   - lasagna-pattern
 date: 2026-02-17
 repos:
-  - [lasagna-pattern, "https://github.com/flybot-sg/lasagna-pattern"]
+  - - lasagna-pattern
+    - https://github.com/flybot-sg/lasagna-pattern
 rss-feeds:
   - all
   - clojure
 ---
 ## TLDR
 
-A [Babashka](https://babashka.org/)-driven way to run a Clojure monorepo: each component owns its `deps.edn`, and a root task runner auto-discovers components, delegates to per-component overrides, and shares one convention for aliases and deploys. Applied to [lasagna-pattern](https://github.com/flybot-sg/lasagna-pattern), a toolbox of five components spanning libraries and full-stack apps.
+How we run lasagna-pattern, our Clojure monorepo of libraries and example apps: each component has its own `deps.edn`, and one root `bb.edn` runs the same tasks on all of them, unless a component defines its own.
 
-## The problem
+## Monorepos are back on the menu
+Back in the day, monorepos were common, then the microservices mania made people split their projects into a lot of subprojects, and lots of them ended up having to maintain so many workflows in the name of "decoupling". Now, going back to monorepos is coming back into people's minds and I like it. There are a few ways to do it in Clojure, and in this article I share the one we use at Flybot in our lasagna-pattern project as an example.
 
-Most Clojure monorepos start with a single root `deps.edn` and one alias per job. It works at first. But that one file has to describe every component at once, so as components pile up, the aliases and the restrictions between them pile up with them. It gets worse the moment components target different platforms: one `deps.edn` then has to carry both the JVM and the ClojureScript toolchains side by side.
+## Monorepo in Clojure
+I call `monorepo` the repo holding all the `components` for the different "services".
 
-[lasagna-pattern](https://github.com/flybot-sg/lasagna-pattern) is a Clojure monorepo of five components where that pressure is real:
+In Clojure, most monorepos start with a single root `deps.edn` and one alias per job, one for `dev`, one for `test` etc. It works fine for a few aliases but then it can become cumbersome for big projects. It got a bit verbose in an old version of our website that was using a Clojure JVM backend and a React ClojureScript web frontend, but also a React Native ClojureScript frontend: here is the [deps.edn](https://github.com/skydread1/flybot.sg/blob/master/deps.edn)
+
+```clojure
+{:deps  {;; both frontend and backend
+         org.clojure/clojure    {:mvn/version "1.11.1"}
+         sg.flybot/lasagna-pull {:git/url "..." :git/sha "..."}
+         ...
+         ;; backend
+         aleph/aleph            {:mvn/version "0.6.3"}
+         robertluo/fun-map      {:mvn/version "0.5.110"}
+         datalevin/datalevin    {:mvn/version "0.8.21"}
+         ...}
+ :paths ["server/src" "common/src" "resources"]
+ :aliases
+ {;; JVM options to make datalevin work with java version > java8
+  :jvm-base   {:jvm-opts [...]}
+  :server/dev {:extra-paths ["config" "target" "common/test" "server/test"]}
+  ;; use for both web and mobile
+  :client     {:extra-deps  {org.clojure/clojurescript {:mvn/version "1.11.121"}
+                             re-frame/re-frame         {:mvn/version "1.3.0"}
+                             ...}
+               :extra-paths ["client/web/src" "client/common/src" ...]}
+  ;; deps for react native - use with :client
+  :mobile/rn  {:extra-deps  {org.clojure/clojurescript {:mvn/version "1.10.773"} ;; last version causes error
+                             ...}
+               :extra-paths ["client/mobile/src"]}
+  :mobile/ios {:main-opts ["--main" "figwheel.main" "--build" "ios" "--repl"]}
+  :web/dev    {:main-opts ["--main" "figwheel.main" "--build" "dev" "--repl"]}
+  ...}}
+```
+
+I needed to explain in a dedicated doc (linked in the README) what command to run to start either just the server with a prebuilt frontend, or the server plus the web frontend in dev mode, or the server plus the React Native frontend, and what to do to deploy... you get the idea, it was hard to grasp.
+
+```bash
+# backend only (for a UI, build main.js first: clj -T:build js-bundle)
+clj -M:jvm-base:server/dev
+
+# backend + web frontend with hot reload
+# first: delete resources/public/main.js and node_modules,
+# and check that index.html loads cljs-out/dev-main.js
+clj -M:jvm-base:client:web/dev
+
+# backend + React Native frontend on the iOS simulator
+# first: npm install, then pod install in ios/
+clj -M:jvm-base:client:mobile/rn:mobile/ios
+npm run ios   # in another terminal
+
+# tests
+clj -M:jvm-base:server/test
+clj -M:jvm-base:client:web/test
+
+# js bundle + uberjar, then the container image pushed to ECR
+clj -T:build uber+js
+clj -T:jib build
+```
+
+I could have "encapsulated" (more like hidden) these different commands in a bb.edn like so:
+
+```clojure
+{:tasks
+ {dev-server {:doc  "Backend REPL"
+              :task (clojure "-M:jvm-base:server/dev")}
+  dev-web    {:doc  "Backend + web frontend with hot reload"
+              :task (clojure "-M:jvm-base:client:web/dev")}
+  dev-ios    {:doc  "Backend + React Native frontend (then npm run ios)"
+              :task (clojure "-M:jvm-base:client:mobile/rn:mobile/ios")}
+  test       {:doc  "Backend and web tests"
+              :task (do (clojure "-M:jvm-base:server/test")
+                        (clojure "-M:jvm-base:client:web/test"))}
+  build      {:doc  "js bundle + uberjar"
+              :task (clojure "-T:build uber+js")}
+  image      {:doc  "Container image pushed to ECR"
+              :task (clojure "-T:jib build")}
+  ...}}
+```
+
+That would solve the convenience problem but not the classpath mess. It was for instance impossible to start a client without the server: every alias loaded all of `server/src`, etc.
+
+The best solution we found that suits our needs is to keep a `deps.edn` for each component, refer to the other components needed to run some job as `:local/root`, and use `bb.edn` to unify the flow of these components. I will explain how we do this with a more involved monorepo: lasagna-pattern. To avoid confusion, the flybot-site is now just an example of how to use the pull pattern (that also happens to run flybot.sg in production)! (We dropped the React Native support, we were not using it.)
+
+## bb.edn to the rescue
+[lasagna-pattern](https://github.com/flybot-sg/lasagna-pattern) is a Clojure monorepo of currently seven components (`sync` and `kanban` are still in the making):
 
 - `pattern`: the core pull-based pattern-matching DSL, a cross-platform `.cljc` library
 - `collection`: a CRUD abstraction over any data source, another `.cljc` library
 - `remote`: HTTP transport that carries patterns over the wire, `.cljc` with a JVM-only client
+- `sync`: pattern subscriptions, deltas and offline-capable replicas, another `.cljc` library
 - `examples/flybot-site`: the full-stack [flybot.sg](https://www.flybot.sg) site, a ClojureScript frontend on a JVM backend
 - `examples/pull-playground`: the SPA at [pattern.flybot.sg](https://pattern.flybot.sg) for learning pull patterns
-
-The three libraries need little more than a test runner. The two apps add nREPL, shadow-cljs, environment variables, and their own deploy pipelines, and the frontend is ClojureScript while the rest is JVM Clojure. Force all of that through one `deps.edn` and the same four problems keep coming back:
-
-- **Aliases for everything in one file.** Every component's aliases land in the same `deps.edn` (`:server/dev`, `:client/test`, `:build`), and the file only grows.
-- **No isolation.** Every REPL loads the whole dependency set, even the deps only one component needs.
-- **Manual orchestration.** You have to remember which aliases to combine to get a working REPL (`:jvm-base` + `:server/dev` + `:build`).
-- **No clean per-component override.** A component that wants a different test strategy means yet another alias in the pile.
-
-So we inverted it. Instead of one `deps.edn` describing every component, **each component owns its own `deps.edn`, and a root [Babashka](https://babashka.org/) task runner orchestrates them.**
-
-## Repo structure
-
-Each component is a self-contained directory with its own `deps.edn`. The root `bb.edn` is the only shared piece.
+- `examples/kanban`: project boards built on `sync`, live and offline
 
 ```
 lasagna-pattern/
 ├── bb.edn              # Root task runner
 ├── pattern/
 │   ├── deps.edn        # Own deps, own aliases
-│   └── bb.edn          # Override: dev + test run RCT only
+│   └── bb.edn          # Override: dev
 ├── collection/
 │   ├── deps.edn
-│   └── bb.edn
+│   └── bb.edn          # Override: test runs RCT only
 ├── remote/
-│   └── deps.edn        # No bb.edn, uses root defaults
+│   ├── deps.edn
+│   └── bb.edn          # Adds: cljs-test
+├── sync/
+│   ├── deps.edn
+│   └── bb.edn          # Adds: cljs-test
 └── examples/
     ├── flybot-site/
     │   ├── deps.edn
-    │   ├── bb.edn      # Override: dev, test, serve, deploy
+    │   ├── bb.edn      # Own tasks: dev, test, serve, watch, deploy
     │   └── .env
-    └── pull-playground/
+    ├── pull-playground/
+    │   ├── deps.edn
+    │   └── bb.edn
+    └── kanban/
         ├── deps.edn
         └── bb.edn
 ```
 
-The key idea: **adding a component is just adding a directory with a `deps.edn`.** No registration, no root configuration. Run `bb list` and it shows up.
+Nothing new here, we just have our components in one repo and each has its own `deps.edn` that may refer to other components via `:local/root`, such as the flybot-site for instance:
 
-The root-level `bb.edn` approach was [Robert Luo](https://github.com/robertluo)'s idea. I extended it with the two-layer delegation below and a uniform alias convention, so the setup stays predictable as components grow.
+```clojure
+;; examples/flybot-site/deps.edn
+{:paths ["src" "resources"]
+ :deps  {org.clojure/clojure          {:mvn/version "1.12.4"}
+         sg.flybot/lasagna-pattern    {:local/root "../../pattern"}
+         sg.flybot/lasagna-collection {:local/root "../../collection"}
+         sg.flybot/lasagna-remote     {:local/root "../../remote"}
+         ...}
+ ...}
+```
+
+We also see the `bb.edn` files that will somehow allow us to run everything.
+
+The root-level `bb.edn` approach was [Robert Luo](https://github.com/robertluo)'s idea.
+
+I extended it with the two-layer delegation I will explain below, made possible by a uniform alias convention.
 
 ## Auto-discovery
+
+Instead of having the `bb.edn` listing flat commands for each component (like my example for my old website repo), we make generic commands that accept the component as an argument, so we do not need to repeat commands, and each component only defines in its own `bb.edn` what differs from the root.
 
 The root `bb.edn` finds components by scanning for directories that contain a `deps.edn`, both at the top level and one level down under `examples/`:
 
 ```clojure
 -components
 {:task (vec (concat
-              ;; Top-level: pattern/, collection/, remote/
+              ;; Top-level: pattern/, collection/, remote/, sync/
               (for [dir (fs/list-dir ".")
                     :let [dir-name (str (fs/file-name dir))]
                     :when (and (fs/directory? dir)
@@ -81,7 +178,7 @@ The root `bb.edn` finds components by scanning for directories that contain a `d
                                (not= dir-name "examples")
                                (fs/exists? (fs/file dir "deps.edn")))]
                 dir-name)
-              ;; Nested: examples/flybot-site/, examples/pull-playground/
+              ;; Nested: examples/flybot-site/, examples/pull-playground/, examples/kanban/
               (when (fs/exists? "examples")
                 (for [dir (fs/list-dir "examples")
                       :let [path (str "examples/" (fs/file-name dir))]
@@ -94,38 +191,26 @@ That gives us the live list:
 
 ```bash
 $ bb list
-pattern
 collection
+pattern
+sync
 remote
-examples/flybot-site
 examples/pull-playground
+examples/flybot-site
+examples/kanban
 ```
+
 
 ## Two-layer task delegation
+The simple case is when a command works as is for a component.
 
-The root defines the common tasks (`test`, `rct`, `dev`, `clean`, `nrepl`, and so on). For each one, it asks a simple question: does this component define its own version of the task? If yes, delegate to the component's `bb.edn`. If not, run the root default. The diagram below shows that strategy.
+If you run `bb test pattern`, it will just run the Clojure kaocha command in the `pattern` component: `(clojure {:dir "pattern"} "-M:dev:kaocha")`.
 
-```mermaid
-flowchart TD
-    u["bb test [component]"] --> root["Root bb.edn"]
-    root --> q{"Component defines<br/>its own test task?"}
-    q -->|"yes (bb tasks shows it)"| comp["shell into component:<br/>bb test"]
-    q -->|no| def["run root default:<br/>clojure -M:dev:kaocha"]
-```
+For that to work, every component names its aliases the same way: `:dev` for the dev deps, `:kaocha` for the test runner, `:rct` for RCT.
 
-The check reads the component's `bb tasks` output rather than parsing its `bb.edn`, which is more robust against formatting differences:
+However, let's say a component does not use `kaocha` as its test runner, like `collection`. Well, we cannot use that, so `collection` will define its own bb `test` task in its own `bb.edn`, and the root `bb.edn` will delegate to it. In other words, running `bb test collection` actually detects that `collection` has its own bb `test` task, and just `cd`s into `collection` and runs `bb test` in there.
 
-```clojure
--comp-task?
-{:task (fn [dir task]
-         (let [{:keys [out]} (shell {:dir dir :out :string :continue true}
-                                    "bb" "tasks")
-               pattern (re-pattern (str "^" task "\\s"))]
-           (some (fn [line] (re-find pattern line))
-                 (str/split-lines out))))}
-```
-
-Every delegating task follows the same shape. Here is `test`:
+Here is the code:
 
 ```clojure
 test
@@ -140,195 +225,61 @@ test
              (clojure {:dir c} "-M:dev:kaocha"))))}
 ```
 
-Run everything with `bb test`, or one component with `bb test pattern`. The root never needs to know how a component tests itself.
-
-## The alias convention
-
-Delegation only works if the defaults can assume something. So every component uses the same alias names, and the root defaults are wired to them.
-
-| Alias | Purpose | Invoked by |
-|-------|---------|------------|
-| `:dev` | Dev deps (RCT, nREPL, cider) | `bb dev <comp>` |
-| `:rct` | RCT exec-fn | `bb rct` (default) |
-| `:kaocha` | Kaocha main-opts | `bb test` (default) |
-
-[RCT](https://github.com/robertluo/rich-comment-tests) (rich-comment-tests) runs the `(comment ...)` blocks in your source as tests, and [kaocha](https://github.com/lambdaisland/kaocha) is a fuller test runner for components that need one. A minimal library `deps.edn` needs only `:dev` and `:rct`:
+And to detect if a bb task exists in the component, `-comp-task?` actually lists the bb tasks of the component and checks whether the corresponding task exists or not:
 
 ```clojure
-{:paths ["src"]
- :deps {org.clojure/clojure {:mvn/version "1.12.4"}}
- :aliases
- {:dev {:extra-paths ["notebook"]
-        :extra-deps {io.github.robertluo/rich-comment-tests
-                     {:mvn/version "1.1.78"}}}
-  :rct {:exec-fn com.mjdowney.rich-comment-tests.test-runner/run-tests-in-file-tree!
-        :exec-args {:dirs #{"src"}}}}}
+-comp-task?
+  {:task (fn [dir task]
+           (let [{:keys [out]} (shell {:dir dir :out :string :continue true} "bb" "tasks")
+                 pattern (re-pattern (str "^" task "\\s"))]
+             (some (fn [line] (re-find pattern line)) (str/split-lines out))))}
 ```
 
-The real `pattern/deps.edn` adds nREPL and cider to `:dev`, but the shape is the same. A pure-RCT library needs no `:kaocha` alias at all: its local `bb.edn` just points `test` straight at RCT.
+Finally, if we want to run the same task in all components, you just run it without a component param, like `bb test`. That is very convenient for CI notably.
 
-```clojure
-;; pattern/bb.edn
-{:tasks
- {dev  {:doc "Start nREPL with cider middleware"
-        :task (clojure "-M:dev -m nrepl.cmdline
-                        --middleware \"[cider.nrepl/cider-middleware]\"")}
-  test {:doc "Run RCT (no kaocha needed)"
-        :task (clojure "-X:dev:rct")}}}
-```
-
-## Overrides for apps
-
-Libraries mostly want tests. Apps want a lifecycle. `flybot-site` defines the whole thing in its own `bb.edn`, and the root simply delegates to it:
+So we saw the case where the bb task from the root `bb.edn` works as is on the component, and the case where it delegates to the component's own bb task. One more case is a component that needs a lot of its own tasks, and that is what the flybot-site does for instance. It's a web app that needs more than kaocha tests or a JVM nREPL. It needs npm packages, a shadow-cljs REPL, a release build to serve, a container image to deploy. All of that lives in its own `bb.edn` (trimmed here):
 
 ```clojure
 ;; examples/flybot-site/bb.edn
 {:tasks
- {dev
-  {:doc "Start nREPL with shadow-cljs + cider middleware"
-   :task (clojure {:env (current-env)}
-           "-M:dev:cljs -m nrepl.cmdline
-            --middleware \"[shadow.cljs.devtools.server.nrepl/middleware
-                           cider.nrepl/cider-middleware]\"")}
-  test
-  {:doc "Run tests (kaocha includes RCT)"
-   :task (apply clojure "-M:dev:kaocha" *command-line-args*)}
-
-  serve
-  {:doc "Build and serve the release frontend"
-   :task (do (shell "npm install")
-             (clojure "-M:cljs -m shadow.cljs.devtools.cli release app")
-             ;; ... render index.html with hashed asset paths, then:
-             (shell "npx http-server resources/public -p 3000 -c-1
-                     --proxy http://localhost:8080"))}
-
-  deploy
-  {:doc "Build and push container image to ECR"
-   :depends [clean]
-   :task (do (shell "npm install")
-             (clojure "-M:cljs -m shadow.cljs.devtools.cli release app")
-             (clojure "-T:jib build"))}}}
+ {dev    {:doc     "Start nREPL for development"
+          :depends [install]
+          :task    (clojure {:env (current-env)}
+                            "-M:dev:cljs -m nrepl.cmdline --middleware \"[shadow.cljs.devtools.server.nrepl/middleware,cider.nrepl/cider-middleware]\"")}
+  serve  {:doc     "Build and serve release frontend on port 3000"
+          :depends [install]
+          :task    ...}
+  watch  {:doc     "Start shadow-cljs watch (alternative to REPL-based workflow)"
+          :depends [install]
+          :task    (shell "npx shadow-cljs -A:dev:cljs watch app")}
+  deploy {:doc     "Build and push container image to ECR"
+          :depends [clean install]
+          :task    (do (clojure "-M:cljs -m shadow.cljs.devtools.cli release app")
+                       (clojure "-T:jib build"))}
+  ...}}
 ```
 
-The root `dev` task delegates here and loads the component's `.env` on the way, so `bb dev examples/flybot-site` starts the app REPL with its environment already set:
+The root still knows `dev`, `serve` and `deploy` by name, so `bb dev examples/flybot-site` or `bb serve examples/flybot-site` work from the root like any other task. Also, before running `dev`, the root loads the component's `.env`, so the REPL starts with the app's environment already set. Only the tasks the root does not know, like `watch`, need you to `cd` into the component and run them there.
 
-```clojure
-dev
-{:doc "Start REPL: bb dev <component>"
- :depends [-comp-task? -load-env]
- :task (if-let [component (first *command-line-args*)]
-         (let [env (-load-env component)]
-           (if (-comp-task? component "dev")
-             (shell {:dir component :env env} "bb" "dev")
-             (clojure {:dir component :env env}
-                      "-M:dev" "-m" "nrepl.cmdline"
-                      "--middleware" "[cider.nrepl/cider-middleware]")))
-         (println "Usage: bb dev <component>"))}
-```
 
-## Local dependencies without a publish step
+## How to "deploy"
+"deploy" means different things for the different components. For the core components `pattern`, `collection` and `remote` (and soon `sync`) it means to publish to Clojars, so the default `bb deploy` at the root does that. However, for the examples like the pull-playground and the flybot-site, deploy means deploying to AWS, so these components redefine `deploy` in their own `bb.edn`. So it is the same delegation pattern as for `test`, which I explained above.
 
-In a monorepo, components depend on each other, and you do not want to publish an artifact and bump a version just to test a change across two of them. How a component points at a sibling comes down to one thing: whether that component itself gets published.
-
-The example apps never publish. They ship as a container or an S3 bundle, so they point straight at the sibling source with `:local/root`:
-
-```clojure
-;; examples/flybot-site/deps.edn  (nested under examples/, hence ../../)
-{:deps {sg.flybot/lasagna-pattern    {:local/root "../../pattern"}
-        sg.flybot/lasagna-collection {:local/root "../../collection"}
-        sg.flybot/lasagna-remote     {:local/root "../../remote"}}}
-```
-
-An edit in a sibling's `src` is picked up immediately: no publish, no version bump. (What these components actually do is a separate story, told in [Building a Pure Data API with Lasagna Pattern](https://www.loicb.dev/blog/building-a-pure-data-api-with-lasagna-pattern). Here they are just boxes in a build.)
-
-A component that *does* publish cannot be that casual, which is the next section.
-
-## Publishing the libraries to Clojars
-
-The three libraries publish to [Clojars](https://clojars.org/) as independent Maven artifacts:
-
-| Component | Maven coordinate |
-|-----------|------------------|
-| `pattern/` | `sg.flybot/lasagna-pattern` |
-| `collection/` | `sg.flybot/lasagna-collection` |
-| `remote/` | `sg.flybot/lasagna-remote` |
-
-Here is the tension. `remote` depends on `pattern` and `collection`. A Clojars consumer needs those as **Maven coordinates** in the published POM. But during local development, you want an edit in `pattern/src` to reach `remote` without republishing. Those two requirements pull in opposite directions.
-
-The fix is `:override-deps` in the `:dev` alias. The top-level `:deps` carries the Maven coordinates that end up in the POM; the `:dev` alias swaps them for local sources during development and tests.
+But how to handle deps? `remote` depends on `pattern` and `collection`. So do we pin their Clojars versions in `remote/deps.edn`? But if I update `pattern`, it means I need to deploy it to Clojars first, and only then can I pin the new version in `remote/deps.edn` and start working on integrating the new `pattern` feature in `remote`? That is the same waste of time as having microservices! Since we have all components conveniently sitting in the same repo, and `deps.edn` allows us to depend on local deps, we just override the pinned versions with the local ones during development:
 
 ```clojure
 ;; remote/deps.edn
-{:deps {sg.flybot/lasagna-pattern    {:mvn/version "0.1.3"}   ;; what Clojars sees
-        sg.flybot/lasagna-collection {:mvn/version "0.1.1"}}  ;; what Clojars sees
- :aliases
- {:dev {:override-deps
-        {sg.flybot/lasagna-pattern    {:local/root "../pattern"}
-         sg.flybot/lasagna-collection {:local/root "../collection"}}}}}
+{:deps    {sg.flybot/lasagna-pattern    {:mvn/version "0.1.4"}
+           sg.flybot/lasagna-collection {:mvn/version "0.1.5"}
+           ...}
+ :aliases {:dev {:override-deps {sg.flybot/lasagna-pattern    {:local/root "../pattern"}
+                                 sg.flybot/lasagna-collection {:local/root "../collection"}}
+                 ...}}}
 ```
 
-The trick is that the two resolution paths never cross. `build.clj` builds its basis from `deps.edn` with no aliases, so the POM gets the Maven coordinates. Every dev and test command runs through `-M:dev`, so `:override-deps` kicks in and resolves to the local sources.
+The pinned versions are the ones that end up in the published `remote` jar, because `build.clj` builds it from `deps.edn` without any alias. The `:override-deps` only kicks in with the `:dev` alias, which all our dev and test commands use.
 
-```mermaid
-flowchart LR
-    deps["remote/deps.edn<br/>Maven coords in :deps"]
-    deps --> b["build.clj<br/>basis, no aliases"]
-    deps --> d["-M:dev<br/>:override-deps"]
-    b --> pom["clean POM<br/>for Clojars consumers"]
-    d --> loc["../pattern, ../collection<br/>local sources for dev + test"]
-```
+The only thing we need to be careful about is that, once we are ready to redeploy `remote` with some new `pattern` or `collection` features, we just need to be sure that `pattern` and `collection` have been bumped and deployed prior to that, and that their pinned versions in `remote/deps.edn` are bumped too. That is it!
 
-Each library has its own `build.clj` using standard [tools.build](https://github.com/clojure/tools.build) and [deps-deploy](https://github.com/slipset/deps-deploy). The version is read from `resources/version.edn`.
-
-**Publish order matters, once.** `pattern` and `collection` have no internal dependencies, so they go first, in either order. `remote` goes last, because a consumer resolving it from Clojars needs the other two already there. CI sidesteps the build-time version of this by installing `pattern` and `collection` into the local `~/.m2` before it builds `remote`.
-
-The root `bb.edn` exposes the build tasks with the same delegation pattern as `test`:
-
-```bash
-bb jar <component>      # build the JAR
-bb install <component>  # install to ~/.m2
-bb deploy <component>   # deploy to Clojars
-```
-
-## Release and deploy, by git tag
-
-Both publishing to Clojars and deploying the apps run off the same mechanism: a git tag. The `bb tag` task reads `resources/version.edn` from the component and creates a tag named `<component>-v<version>`.
-
-```bash
-$ bb tag examples/pull-playground
-Creating tag: pull-playground-v0.4.5
-Pushing tag to origin...
-Done! CI/CD will deploy examples/pull-playground with tag pull-playground-v0.4.5
-```
-
-From there, GitHub Actions matches the tag pattern and routes to the right target. One tag mechanism, three destinations:
-
-```mermaid
-flowchart LR
-    t["bb tag [component]"] --> g["git tag<br/>name-vX.Y.Z, push"]
-    g --> ci{"GitHub Action<br/>matches tag pattern"}
-    ci -->|"pattern-v*, collection-v*, remote-v*"| cj["Clojars"]
-    ci -->|"pull-playground-v*"| s3["S3 + CloudFront"]
-    ci -->|"flybot-site-v*"| ec["ECR + App Runner"]
-```
-
-A `remote-v*` tag runs one extra step: because `remote` depends on `pattern` and `collection`, the workflow installs those two locally first, then deploys `remote`. Everything else is a straight build-and-ship.
-
-## Adding a new component
-
-1. Create the directory with a `deps.edn`.
-2. Optionally add a local `bb.edn` for custom tasks.
-3. Run `bb list` to confirm discovery.
-
-That is it. No root configuration to update, no registration step. The convention (consistent aliases, `bb tasks` delegation) makes the rest work on its own.
-
-## Conclusion
-
-One `deps.edn` is fine for a small project, but it does not survive a monorepo of mixed component types. Babashka task delegation gives us four things that do:
-
-- **Zero-config discovery**: drop in a directory with a `deps.edn`, and it appears.
-- **Defaults with overrides**: libraries get RCT for free, apps define their own lifecycle.
-- **A uniform interface**: `bb test`, `bb dev`, `bb clean` work the same everywhere.
-- **Local dependencies**: edits propagate immediately, with no publish step in the loop.
-
-The full setup is in [lasagna-pattern/bb.edn](https://github.com/flybot-sg/lasagna-pattern/blob/main/bb.edn).
+## Wrapping up
+That setup only relies on tools.deps and Babashka, and I think it works very well for a repo the size of `lasagna-pattern`. Adding a component is easy, you just have to follow the alias convention and add the tasks that are specific to this component alone.
