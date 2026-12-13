@@ -153,10 +153,21 @@
 ;; Tags and filtering
 ;;=============================================================================
 
-(defn topic-tags
-  "Tags used by posts that are not project tags, sorted alphabetically."
+(defn listed-posts
+  "Posts shown in lists: all but the unlisted ones, which open only by URL."
   [db]
-  (->> (:posts db)
+  (remove :unlisted (:posts db)))
+
+^:rct/test
+(comment
+  (listed-posts {:posts [{:slug "a"} {:slug "b" :unlisted true}]})
+  ;=> [{:slug "a"}]
+  )
+
+(defn topic-tags
+  "Tags used by listed posts that are not project tags, sorted alphabetically."
+  [db]
+  (->> (listed-posts db)
        (mapcat :tags)
        distinct
        (remove #(project-tag? db %))
@@ -180,7 +191,7 @@
   [db]
   (let [topics (topic-tags db)
         top    (->> topics
-                    (sort-by (frequencies (mapcat :tags (:posts db))) >)
+                    (sort-by (frequencies (mapcat :tags (listed-posts db))) >)
                     (take collapsed-topic-count))
         main   (cond-> (set top)
                  (not (:show-all-topics? db)) (into (:tag-filters db)))]
@@ -243,12 +254,12 @@
   (assoc db :search query))
 
 (defn filtered-posts
-  "Posts matching ALL selected tags (AND logic) and every word of the search,
-   sorted newest first."
+  "Listed posts matching ALL selected tags (AND logic) and every word of the
+   search, sorted newest first."
   [db]
   (let [tags  (:tag-filters db)
         words (search-words (:search db))]
-    (cond->> (:posts db)
+    (cond->> (listed-posts db)
       (seq tags)  (filter (fn [p] (every? (set (:tags p)) tags)))
       (seq words) (filter (partial matches-search? words))
       true        (sort-by :date #(compare %2 %1)))))

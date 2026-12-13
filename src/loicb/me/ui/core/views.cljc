@@ -194,7 +194,7 @@
    posts grouped by year."
   [{::keys [db dispatch!] :as props}]
   (let [{:keys [author title company company-url location bio years-experience highlights]} (:site db)
-        total    (count (:posts db))
+        total    (count (db/listed-posts db))
         filtered (count (db/filtered-posts db))]
     [:div
      [:div.profile-section

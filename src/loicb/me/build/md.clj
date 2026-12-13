@@ -42,6 +42,7 @@
    [:tags {:optional true} [:vector :string]]
    [:rss-feeds {:optional true} [:vector :string]]
    [:aliases {:optional true} [:vector :string]]
+   [:unlisted {:optional true} :boolean]
    [:repos {:optional true} repos-schema]])
 
 (def project-schema
@@ -272,11 +273,12 @@
                    :title (filepath->title file-path))))
 
 (defn sort-by-latest-post
-  "Sort projects by the date of their latest article, newest first.
-   Projects without articles come last."
+  "Sort projects by the date of their latest listed article, newest first.
+   Projects without listed articles come last."
   [projects posts]
   (let [latest (fn [{:keys [tag]}]
                  (->> posts
+                      (remove :unlisted)
                       (keep #(when (some #{tag} (:tags %)) (:date %)))
                       sort
                       last))]
@@ -287,7 +289,8 @@
   (sort-by-latest-post [{:tag "old"} {:tag "none"} {:tag "new"}]
                        [{:date "2020-01-01" :tags ["old"]}
                         {:date "2026-01-01" :tags ["new"]}
-                        {:date "2021-01-01" :tags ["old"]}])
+                        {:date "2021-01-01" :tags ["old"]}
+                        {:date "2027-01-01" :tags ["old"] :unlisted true}])
   ;=> [{:tag "new"} {:tag "old"} {:tag "none"}]
   )
 

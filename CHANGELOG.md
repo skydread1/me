@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A post can be unlisted. It still opens at its URL, but the article list, the sitemap and the RSS feeds skip it.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added

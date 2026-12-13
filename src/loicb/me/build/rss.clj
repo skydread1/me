@@ -25,6 +25,7 @@
     (let [blog-url    (str base-url "/blog")
           filtered    (->> (md/list-md-files md/blog-dir)
                            (mapv md/load-post)
+                           (remove :unlisted)
                            (filter #(some #{feed-name} (:rss-feeds %)))
                            (sort-by :date #(compare %2 %1)))
           channel     {:title         (:title feed-config)

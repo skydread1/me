@@ -119,6 +119,8 @@ The filename becomes the post title and URL slug (e.g. `Getting Started with Rep
 
 `aliases` lists the titles of the articles this post replaces. Delete the old files. Each old URL then redirects to this post with a 301.
 
+With `unlisted: true`, a post still opens at its URL, but the home list, the tag bar, the static home page, the sitemap and the RSS feeds skip it. Use it for a placeholder.
+
 ## Testing
 
 ```bash
