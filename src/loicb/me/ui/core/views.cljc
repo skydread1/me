@@ -2,7 +2,7 @@
   "UI components using Replicant defalias.
 
    Three views: home (profile, tag filter, posts by year), detail (full post)
-   and page, such as the TLDR page.
+   and page, such as the Now page.
    Components receive {::db state ::dispatch! fn} as namespaced props.
    Markdown content is rendered by loicb.me.ui.core.markdown."
   (:require [replicant.alias :refer [defalias]]

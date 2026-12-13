@@ -4,7 +4,7 @@
    Routes:
    /                    -> home (all posts)
    /blog/:slug          -> post detail
-   /:slug               -> page, such as /tldr
+   /:slug               -> page, such as /now
    /tags/:name+:name    -> home filtered by tags (AND)
    A trailing slash is accepted on every route."
   (:require [clojure.string :as str]))

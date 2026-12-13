@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clojure Monorepo with Babashka, rewritten by hand.
 - Links to Building a Pure Data API with Lasagna Pattern, Clojure Protocols and the Decorator Pattern, Pull Playground - Interactive Pattern Learning, Flybot.sg - A Full-Stack Clojure Web App, Managing Web App Modes with Fun-Map in Clojure and From Functions to Data - Evolving a Pull-Pattern API open Pull Pattern in Clojure. It shows a short note until the article is written. The article list skips it until then.
 - The article list skips Hot Reload for Clojure in Unity until its rewrite by hand is done.
+- A hand-written Now page replaces the TLDR page. Links to /tldr open the home page.
 
 ### Removed
 
